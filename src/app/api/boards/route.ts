@@ -1,0 +1,63 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { BoardValidationError, createBoard } from '@/lib/boards';
+import { getAppBaseUrl } from '@/lib/env';
+import { checkBoardRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { createBoardSchema, getFirstZodError } from '@/lib/validation';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: NextRequest) {
+  try {
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: 'Cuerpo JSON inválido.' },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const parsed = createBoardSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: getFirstZodError(parsed.error) },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const clientIp = extractClientIp(request.headers);
+    const rateLimit = await checkBoardRateLimit(clientIp);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            'Has alcanzado el límite diario de murales creados desde tu conexión.',
+        },
+        { status: 429, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    const baseUrl = getAppBaseUrl(request.url);
+    const board = await createBoard(parsed.data, baseUrl);
+
+    return NextResponse.json(board, {
+      status: 201,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch (error: unknown) {
+    if (error instanceof BoardValidationError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    console.error('Error en POST /api/boards:', error);
+    return NextResponse.json(
+      { error: 'Error interno al crear el mural.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+}
