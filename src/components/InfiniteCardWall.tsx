@@ -31,6 +31,7 @@ interface InfiniteCardWallProps {
   cards: BoardCardItem[];
   isUnlocked: boolean;
   isOwner: boolean;
+  isOwnMural?: boolean;
   theme: BoardTheme;
   onSelectCard: (card: BoardCardItem) => void;
   onLeaveCard?: () => void;
@@ -138,10 +139,12 @@ export function InfiniteCardWall({
   cards,
   isUnlocked,
   isOwner,
+  isOwnMural = false,
   theme,
   onSelectCard,
   onLeaveCard,
 }: InfiniteCardWallProps) {
+  const showOwnerEmptyCopy = isOwner || isOwnMural;
   const [viewMode, setViewMode] = useState<'infinite' | 'grid'>('infinite');
   const [isPaused, setIsPaused] = useState(false);
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -692,16 +695,20 @@ export function InfiniteCardWall({
                     aria-hidden="true"
                   />
                   <h3 className="font-display mt-3 text-xl font-semibold">
-                    Este muro espera su primera tarjeta ✨
+                    {showOwnerEmptyCopy
+                      ? 'Tu mural está listo para recibir tarjetas ✨'
+                      : 'Este muro espera su primera tarjeta ✨'}
                   </h3>
                   <p
                     className={`mt-2 text-xs leading-relaxed sm:text-sm ${
                       isLight ? 'text-stone-600' : 'text-amber-100/75'
                     }`}
                   >
-                    Deja un mensaje especial para iniciar la cápsula de Fin de Año.
+                    {showOwnerEmptyCopy
+                      ? 'Comparte tu enlace corto por WhatsApp para recibir mensajes de Fin de Año.'
+                      : 'Deja un mensaje especial para iniciar la cápsula de Fin de Año.'}
                   </p>
-                  {onLeaveCard ? (
+                  {onLeaveCard && !showOwnerEmptyCopy ? (
                     <button
                       type="button"
                       onClick={(event) => {
@@ -786,14 +793,18 @@ export function InfiniteCardWall({
             aria-hidden="true"
           />
           <h3 className="font-display mt-3 text-xl font-semibold">
-            Este muro espera su primera tarjeta ✨
+            {showOwnerEmptyCopy
+              ? 'Tu mural está listo para recibir tarjetas ✨'
+              : 'Este muro espera su primera tarjeta ✨'}
           </h3>
           <p
             className={`mt-2 text-sm ${
               isLight ? 'text-stone-600' : 'text-amber-100/75'
             }`}
           >
-            Sé la primera persona en dejar un mensaje de Fin de Año.
+            {showOwnerEmptyCopy
+              ? 'Comparte tu enlace corto por WhatsApp para recibir mensajes de Fin de Año.'
+              : 'Sé la primera persona en dejar un mensaje de Fin de Año.'}
           </p>
         </div>
       ) : (

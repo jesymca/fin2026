@@ -1,6 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -18,9 +24,10 @@ import {
 } from 'lucide-react';
 import { THEME_META } from '@/lib/constants';
 import {
-  getDeviceBoards,
+  getDeviceBoardsRawSnapshot,
+  parseDeviceBoardsSnapshot,
   saveDeviceBoard,
-  type DeviceBoardEntry,
+  subscribeDeviceBoards,
 } from '@/lib/device-boards';
 import type {
   BoardCardItem,
@@ -62,7 +69,17 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
   const [showOwnerPassword, setShowOwnerPassword] = useState(false);
   const [ownerUnlockLoading, setOwnerUnlockLoading] = useState(false);
   const [ownerError, setOwnerError] = useState<string | null>(null);
-  const [deviceBoards, setDeviceBoards] = useState<DeviceBoardEntry[]>([]);
+  const rawDeviceBoards = useSyncExternalStore(
+    subscribeDeviceBoards,
+    getDeviceBoardsRawSnapshot,
+    () => '[]'
+  );
+  const deviceBoards = useMemo(
+    () => parseDeviceBoardsSnapshot(rawDeviceBoards),
+    [rawDeviceBoards]
+  );
+  const isDeviceOwner = deviceBoards.some((entry) => entry.slug === board.slug);
+  const isOwnMural = board.isOwner || isDeviceOwner;
   const [refreshing, setRefreshing] = useState(false);
   const [togglingCardId, setTogglingCardId] = useState<string | null>(null);
 
@@ -141,7 +158,6 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
         | null;
 
       if (!response.ok || !payload || !payload.isOwner) {
-        setDeviceBoards(getDeviceBoards());
         setOwnerError(
           'Clave privada incorrecta. Si este no es tu mural, revisa abajo los murales creados desde este dispositivo.'
         );
@@ -380,14 +396,16 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
 
           {/* Primary Actions */}
           <div className="mt-6 flex w-full max-w-3xl flex-wrap items-center justify-center gap-2.5 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setLeaveOpen(true)}
-              className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-105 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Dejar una tarjeta ✨</span>
-            </button>
+            {!isOwnMural ? (
+              <button
+                type="button"
+                onClick={() => setLeaveOpen(true)}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-105 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Dejar una tarjeta ✨</span>
+              </button>
+            ) : null}
 
             <CopyButton
               text={shareUrl}
@@ -433,9 +451,10 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
             cards={board.cards}
             isUnlocked={board.isUnlocked}
             isOwner={board.isOwner}
+            isOwnMural={isOwnMural}
             theme={board.theme}
             onSelectCard={setSelectedCard}
-            onLeaveCard={() => setLeaveOpen(true)}
+            onLeaveCard={isOwnMural ? undefined : () => setLeaveOpen(true)}
           />
         </div>
       </div>
@@ -605,13 +624,15 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
         onClose={() => setSelectedCard(null)}
       />
 
-      <LeaveCardModal
-        slug={board.slug}
-        isOpen={leaveOpen}
-        isUnlocked={board.isUnlocked}
-        onClose={() => setLeaveOpen(false)}
-        onCardCreated={handleCardCreated}
-      />
+      {!isOwnMural ? (
+        <LeaveCardModal
+          slug={board.slug}
+          isOpen={leaveOpen}
+          isUnlocked={board.isUnlocked}
+          onClose={() => setLeaveOpen(false)}
+          onCardCreated={handleCardCreated}
+        />
+      ) : null}
 
       <AuthorFooter theme={board.theme} />
     </div>

@@ -81,6 +81,8 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
     assert.ok(boardClientSource.includes('Este es mi mural'));
     assert.ok(boardClientSource.includes('owner-modal-title'));
     assert.ok(boardClientSource.includes('ownerModalOpen'));
+    assert.ok(boardClientSource.includes('isOwnMural'));
+    assert.ok(boardClientSource.includes('!isOwnMural'));
 
     const cardModalSource = fs.readFileSync(
       path.join(ROOT_DIR, 'src/components/CardModal.tsx'),

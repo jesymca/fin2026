@@ -96,7 +96,7 @@ export type CreateCardResult =
   | CreateCardResponse
   | {
       ok: false;
-      code: 'NOT_FOUND' | 'RATE_LIMITED';
+      code: 'NOT_FOUND' | 'RATE_LIMITED' | 'FORBIDDEN';
       error: string;
       resetAt?: number;
     };
@@ -417,7 +417,8 @@ export async function getBoardDetail(
 export async function createCard(
   input: CreateCardParams,
   clientIp: string,
-  nowOverride?: number
+  nowOverride?: number,
+  ownerCode?: string
 ): Promise<CreateCardResult> {
   const cleanSlug = input.slug.trim().toLowerCase();
   if (!SLUG_LOOKUP_REGEX.test(cleanSlug)) {
@@ -432,7 +433,7 @@ export async function createCard(
   const db = await getReadyDbClient();
 
   const boardResult = await db.execute({
-    sql: `SELECT id
+    sql: `SELECT id, owner_hash
           FROM boards
           WHERE slug = ? AND expires_at > ?
           LIMIT 1`,
@@ -445,6 +446,14 @@ export async function createCard(
       ok: false,
       code: 'NOT_FOUND',
       error: 'El mural no existe o ya expiró.',
+    };
+  }
+
+  if (ownerCode && verifyOwnerCode(ownerCode, String(boardRow.owner_hash))) {
+    return {
+      ok: false,
+      code: 'FORBIDDEN',
+      error: 'El propietario no puede dejarse una tarjeta a sí mismo.',
     };
   }
 

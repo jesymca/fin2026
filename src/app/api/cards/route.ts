@@ -34,6 +34,7 @@ export async function POST(request: NextRequest) {
     }
 
     const clientIp = extractClientIp(request.headers);
+    const ownerCode = request.headers.get('x-owner-code') ?? undefined;
     const result = await createCard(
       {
         slug: parsed.data.slug,
@@ -41,11 +42,18 @@ export async function POST(request: NextRequest) {
         message: parsed.data.message,
         style: parsed.data.style,
       },
-      clientIp
+      clientIp,
+      undefined,
+      ownerCode
     );
 
     if (!result.ok) {
-      const status = result.code === 'RATE_LIMITED' ? 429 : 404;
+      const status =
+        result.code === 'RATE_LIMITED'
+          ? 429
+          : result.code === 'FORBIDDEN'
+            ? 403
+            : 404;
       return NextResponse.json(
         { error: result.error },
         { status, headers: { 'Cache-Control': 'no-store' } }

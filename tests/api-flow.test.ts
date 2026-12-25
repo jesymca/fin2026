@@ -180,6 +180,25 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(card2Payload.ok, true);
     assert.equal(card2Payload.card.senderName, ANONYMOUS_SENDER_LABEL);
 
+    // Owner cannot leave a card to themselves
+    const selfCardRes = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: createdBoard.slug,
+          senderName: 'Yo mismo',
+          message: 'Auto mensaje bloqueado',
+          style: 'classic',
+        },
+        {
+          'x-forwarded-for': '203.0.113.19',
+          'x-owner-code': ownerPassword,
+        }
+      )
+    );
+    assert.equal(selfCardRes.status, 403);
+
     // Honeypot check
     const spamRes = await createCardHandler(
       buildJsonRequest(
