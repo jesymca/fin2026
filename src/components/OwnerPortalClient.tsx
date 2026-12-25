@@ -15,7 +15,11 @@ import {
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { ANONYMOUS_SENDER_LABEL, CARD_STYLE_META, THEME_META } from '@/lib/constants';
+import {
+  ANONYMOUS_SENDER_LABEL,
+  CARD_STYLE_META,
+  THEME_META,
+} from '@/lib/constants';
 import { renderCardToPngBlob } from '@/lib/card-export';
 import type {
   BoardCardItem,
@@ -42,9 +46,29 @@ function useIsMounted() {
 function extractSlugFromInput(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  const markerIndex = trimmed.indexOf('/m/');
-  const segment = markerIndex !== -1 ? trimmed.slice(markerIndex + 3) : trimmed;
-  return segment.split(/[/?#]/)[0].trim().toLowerCase();
+
+  let pathPart = trimmed;
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      pathPart = new URL(trimmed).pathname;
+    } else if (
+      !trimmed.startsWith('/') &&
+      trimmed.includes('.') &&
+      trimmed.includes('/')
+    ) {
+      pathPart = new URL(`https://${trimmed}`).pathname;
+    }
+  } catch {
+    pathPart = trimmed;
+  }
+
+  const cleaned = pathPart.replace(/^\/+/, '');
+  const segments = cleaned.split(/[/?#]/).filter(Boolean);
+  if (segments.length === 0) return '';
+  if (segments[0].toLowerCase() === 'm' && segments[1]) {
+    return segments[1].trim().toLowerCase();
+  }
+  return segments[0].trim().toLowerCase();
 }
 
 function formatDate(timestamp: number): string {
@@ -56,10 +80,22 @@ function formatDate(timestamp: number): string {
   }).format(new Date(timestamp));
 }
 
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
 export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) {
   const mounted = useIsMounted();
   const [slugInput, setSlugInput] = useState(initialSlug);
   const [codeInput, setCodeInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [ownerCode, setOwnerCode] = useState('');
   const [board, setBoard] = useState<BoardDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -68,6 +104,12 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [togglingIds, setTogglingIds] = useState<Record<string, boolean>>({});
   const [exportingIds, setExportingIds] = useState<Record<string, boolean>>({});
+  const [sharingStatusIds, setSharingStatusIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [statusNoticeCard, setStatusNoticeCard] = useState<BoardCardItem | null>(
+    null
+  );
   const [actionError, setActionError] = useState<string | null>(null);
 
   async function fetchOwnerBoard(slug: string, code: string) {
@@ -84,7 +126,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
       | null;
 
     if (!response.ok || !payload || !payload.isOwner) {
-      throw new Error('Código privado incorrecto o mural expirado');
+      throw new Error('Clave privada incorrecta o mural expirado');
     }
 
     return payload;
@@ -96,14 +138,14 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     setActionError(null);
 
     const cleanSlug = extractSlugFromInput(slugInput);
-    const cleanCode = codeInput.trim().toUpperCase();
+    const cleanCode = codeInput.trim();
 
     if (!cleanSlug) {
-      setError('Introduce el identificador (slug) o pega el enlace de tu mural.');
+      setError('Introduce el enlace o identificador de tu mural.');
       return;
     }
     if (cleanCode.length < 4) {
-      setError('Introduce tu código privado de propietario.');
+      setError('Introduce tu clave privada (mínimo 4 caracteres).');
       return;
     }
 
@@ -116,7 +158,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
       setError(
         err instanceof Error
           ? err.message
-          : 'Código privado incorrecto o mural expirado'
+          : 'Clave privada incorrecta o mural expirado'
       );
     } finally {
       setLoading(false);
@@ -181,20 +223,16 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     }
   }
 
-  async function handleDownloadPng(card: BoardCardItem) {
+  async function handleDownloadPng(card: BoardCardItem, shareUrl: string) {
     if (!board) return;
     setActionError(null);
     setExportingIds((prev) => ({ ...prev, [card.id]: true }));
     try {
-      const blob = await renderCardToPngBlob(card, board.title);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `tarjeta-${board.slug}-${card.id.slice(0, 8)}.png`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      const blob = await renderCardToPngBlob(card, board.title, {
+        format: 'card',
+        shareUrl,
+      });
+      triggerBlobDownload(blob, `tarjeta-${board.slug}-${card.id.slice(0, 8)}.png`);
     } catch {
       setActionError('No pudimos generar el archivo PNG.');
     } finally {
@@ -202,10 +240,57 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     }
   }
 
+  async function handleShareWhatsAppStatus(
+    card: BoardCardItem,
+    shareUrl: string
+  ) {
+    if (!board) return;
+    setActionError(null);
+    setStatusNoticeCard(null);
+    setSharingStatusIds((prev) => ({ ...prev, [card.id]: true }));
+
+    try {
+      const blob = await renderCardToPngBlob(card, board.title, {
+        format: 'status',
+        shareUrl,
+      });
+      const filename = `estado-${board.slug}-${card.id.slice(0, 8)}.png`;
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      if (
+        typeof navigator !== 'undefined' &&
+        typeof navigator.share === 'function' &&
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          files: [file],
+          title: `Tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`,
+          text: `${board.title} · Tarjeta de Fin de Año`,
+        });
+        return;
+      }
+
+      triggerBlobDownload(blob, filename);
+      setStatusNoticeCard(card);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        return;
+      }
+      setActionError(
+        'No se pudo compartir directamente; prueba con Descargar PNG.'
+      );
+    } finally {
+      setSharingStatusIds((prev) => ({ ...prev, [card.id]: false }));
+    }
+  }
+
   function handleLockOut() {
     setBoard(null);
     setOwnerCode('');
     setCodeInput('');
+    setShowPassword(false);
+    setStatusNoticeCard(null);
     setActionError(null);
   }
 
@@ -236,7 +321,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                 Abrir mi mural
               </h1>
               <p className="text-xs text-amber-100/75 sm:text-sm">
-                Lee tus tarjetas antes de medianoche, modera o descarga capturas PNG.
+                Lee tus tarjetas antes de medianoche, modera o compártelas en tus Estados de WhatsApp.
               </p>
             </div>
           </div>
@@ -247,7 +332,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                 htmlFor="owner-slug"
                 className="block text-sm font-semibold text-amber-100"
               >
-                Enlace o identificador (slug) del mural
+                Enlace o identificador del mural
               </label>
               <input
                 id="owner-slug"
@@ -259,7 +344,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                   setSlugInput(event.target.value);
                   if (error) setError(null);
                 }}
-                placeholder="Ej. deseos-familia-2026 o pega el enlace completo"
+                placeholder="Ej. k7m9 o pega https://fin2026-2027.vercel.app/k7m9"
                 className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-3 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
               />
             </div>
@@ -269,22 +354,40 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                 htmlFor="owner-code"
                 className="block text-sm font-semibold text-amber-100"
               >
-                Código privado (10 caracteres)
+                Tu clave privada
               </label>
-              <input
-                id="owner-code"
-                name="ownerCode"
-                type="text"
-                required
-                autoComplete="off"
-                value={codeInput}
-                onChange={(event) => {
-                  setCodeInput(event.target.value.toUpperCase());
-                  if (error) setError(null);
-                }}
-                placeholder="EJ. K7M9P2X4QR"
-                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-3 font-mono text-base tracking-[0.16em] text-amber-100 uppercase placeholder:tracking-normal placeholder:text-amber-100/35 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  id="owner-code"
+                  name="ownerCode"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={codeInput}
+                  onChange={(event) => {
+                    setCodeInput(event.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="La clave que elegiste al crear el mural"
+                  className="w-full rounded-2xl border border-white/15 bg-black/35 py-3 pr-12 pl-4 text-sm text-amber-100 placeholder:text-amber-100/35 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? 'Ocultar clave privada'
+                      : 'Mostrar clave privada'
+                  }
+                  className="absolute top-1/2 right-2.5 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-xl text-amber-200/75 transition hover:bg-white/10 hover:text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -306,7 +409,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Verificando código...</span>
+                <span>Verificando clave...</span>
               </>
             ) : (
               <>
@@ -331,8 +434,8 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
 
   const shareUrl =
     mounted && typeof window !== 'undefined'
-      ? `${window.location.origin}/m/${board.slug}`
-      : `/m/${board.slug}`;
+      ? `${window.location.origin}/${board.slug}`
+      : `/${board.slug}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
     `✨ Déjame una tarjeta en nuestro muro de Fin de Año "${board.title}":\n${shareUrl}`
   )}`;
@@ -364,7 +467,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
           </button>
 
           <Link
-            href={`/m/${board.slug}`}
+            href={`/${board.slug}`}
             className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-400/15 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <span>Ver muro público</span>
@@ -390,7 +493,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
               {board.title}
             </h1>
             <p className="mt-1 text-xs text-amber-100/75 sm:text-sm">
-              Puedes leer todas las tarjetas (incluso antes de medianoche), ocultar las que prefieras o exportarlas como imagen.
+              Lee todas las tarjetas (incluso antes de medianoche), modera o compártelas en tus Estados de WhatsApp.
             </p>
           </div>
 
@@ -457,6 +560,28 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
         </div>
       </section>
 
+      {statusNoticeCard ? (
+        <div
+          role="status"
+          className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-950/55 px-4 py-3 text-xs text-emerald-100 sm:text-sm"
+        >
+          <span>
+            ¡Imagen 9:16 descargada! Súbela directo a tu Estado de WhatsApp.
+          </span>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(
+              `✨ Tarjeta de Fin de Año de ${statusNoticeCard.senderName || ANONYMOUS_SENDER_LABEL}:\n"${statusNoticeCard.message ?? ''}"\n\n${shareUrl}`
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400"
+          >
+            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Enviar texto por WhatsApp</span>
+          </a>
+        </div>
+      ) : null}
+
       {actionError ? (
         <div
           role="alert"
@@ -486,6 +611,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
               const senderLabel = card.senderName?.trim() || ANONYMOUS_SENDER_LABEL;
               const isToggling = Boolean(togglingIds[card.id]);
               const isExporting = Boolean(exportingIds[card.id]);
+              const isSharingStatus = Boolean(sharingStatusIds[card.id]);
 
               return (
                 <article
@@ -533,9 +659,37 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
+                        onClick={() => handleShareWhatsAppStatus(card, shareUrl)}
+                        disabled={isSharingStatus}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                      >
+                        {isSharingStatus ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>Estado de WhatsApp</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPng(card, shareUrl)}
+                        disabled={isExporting}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                      >
+                        {isExporting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>Descargar PNG</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleToggleVisibility(card)}
                         disabled={isToggling}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                       >
                         {isToggling ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -545,20 +699,6 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
                         <span>{card.isHidden ? 'Mostrar' : 'Ocultar'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPng(card)}
-                        disabled={isExporting}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-                      >
-                        {isExporting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>Descargar PNG</span>
                       </button>
                     </div>
                   </div>

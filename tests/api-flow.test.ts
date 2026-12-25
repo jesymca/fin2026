@@ -21,9 +21,11 @@ import {
 import {
   ANONYMOUS_SENDER_LABEL,
   BOARD_RETENTION_MS,
+  DEFAULT_UNLOCK_MS,
   MAX_MESSAGE_LENGTH,
-  OWNER_CODE_ALPHABET,
-  OWNER_CODE_LENGTH,
+  RESERVED_SLUGS,
+  SLUG_ALPHABET,
+  SLUG_LENGTH,
 } from '@/lib/constants';
 import { hashOwnerCode } from '@/lib/crypto';
 import { getReadyDbClient, resetDbClientForTests } from '@/lib/db';
@@ -61,10 +63,6 @@ function buildJsonRequest(
   });
 }
 
-function formatCodeWithSpacesAndLowercase(code: string): string {
-  return `  ${code.slice(0, 4).toLowerCase()}-${code.slice(4, 7)} ${code.slice(7).toLowerCase()} `;
-}
-
 before(async () => {
   resetDbClientForTests();
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin2026-api-test-'));
@@ -92,40 +90,43 @@ after(() => {
 });
 
 describe('API & Capsule End-to-End Flow', () => {
-  it('enforces board creation security, card validation/rate-limits, time-lock privacy, owner moderation, unlock reveal, and cron cleanup', async () => {
-    const baseNow = Date.now();
-    const futureUnlockAt = baseNow + 48 * 60 * 60 * 1000;
+  it('enforces user-chosen password, 4-char root slug, card validation/rate-limits, time-lock privacy, owner moderation, unlock reveal, and cron cleanup', async () => {
+    const ownerPassword = 'MiClaveSecreta2026';
 
     // ------------------------------------------------------------------
-    // a) Board creation -> slug, unambiguous ownerCode, no owner_hash leak
+    // a) Board creation -> 4-char slug, root publicUrl, DEFAULT_UNLOCK_MS, no secrets leaked
     // ------------------------------------------------------------------
     const createBoardRes = await createBoardHandler(
       buildJsonRequest('http://localhost:3000/api/boards', 'POST', {
         title: 'Cápsula Secreta de Prueba 2026',
         theme: 'midnight-blue',
-        unlockAt: futureUnlockAt,
+        ownerPassword,
       })
     );
     assert.equal(createBoardRes.status, 201);
     const boardRawJson = await createBoardRes.text();
     assert.equal(boardRawJson.includes('owner_hash'), false);
     assert.equal(boardRawJson.includes('ownerHash'), false);
+    assert.equal(boardRawJson.includes('ownerPassword'), false);
+    assert.equal(boardRawJson.includes('ownerCode'), false);
+    assert.equal(boardRawJson.includes(ownerPassword), false);
 
     const createdBoard = JSON.parse(boardRawJson) as CreateBoardResponse;
-    assert.ok(createdBoard.slug.startsWith('capsula-secreta-de-prueba-2026-'));
+    assert.equal(createdBoard.slug.length, SLUG_LENGTH);
+    assert.equal(RESERVED_SLUGS.has(createdBoard.slug), false);
+    for (const ch of createdBoard.slug) {
+      assert.ok(SLUG_ALPHABET.includes(ch));
+    }
+
     assert.equal(
       createdBoard.publicUrl,
-      `https://fin2026.example.test/m/${createdBoard.slug}`
+      `https://fin2026.example.test/${createdBoard.slug}`
     );
-    assert.equal(createdBoard.ownerCode.length, OWNER_CODE_LENGTH);
-    for (const ch of createdBoard.ownerCode) {
-      assert.ok(OWNER_CODE_ALPHABET.includes(ch));
-      assert.ok(!['0', 'O', '1', 'I', 'L'].includes(ch));
-    }
-    assert.equal(createdBoard.unlockAt, futureUnlockAt);
-    assert.equal(createdBoard.expiresAt, futureUnlockAt + BOARD_RETENTION_MS);
+    assert.equal(createdBoard.publicUrl.includes('/m/'), false);
+    assert.equal(createdBoard.unlockAt, DEFAULT_UNLOCK_MS);
+    assert.equal(createdBoard.expiresAt, DEFAULT_UNLOCK_MS + BOARD_RETENTION_MS);
 
-    // Verify DB stores salted hash, never plaintext ownerCode
+    // Verify DB stores salted hash, never plaintext ownerPassword
     const db = await getReadyDbClient();
     const storedBoard = await db.execute({
       sql: 'SELECT id, owner_hash FROM boards WHERE slug = ?',
@@ -133,8 +134,8 @@ describe('API & Capsule End-to-End Flow', () => {
     });
     assert.equal(storedBoard.rows.length, 1);
     const storedOwnerHash = String(storedBoard.rows[0].owner_hash);
-    assert.notEqual(storedOwnerHash, createdBoard.ownerCode);
-    assert.equal(storedOwnerHash, hashOwnerCode(createdBoard.ownerCode));
+    assert.notEqual(storedOwnerHash, ownerPassword);
+    assert.equal(storedOwnerHash, hashOwnerCode(ownerPassword));
 
     // ------------------------------------------------------------------
     // b) Card submission: named, anonymous, honeypot, 400-char limit, daily IP rate limit
@@ -196,7 +197,7 @@ describe('API & Capsule End-to-End Flow', () => {
     );
     assert.equal(spamRes.status, 400);
 
-    // >400 chars rejected, exact 400 chars accepted
+    // >400 chars rejected
     const tooLongRes = await createCardHandler(
       buildJsonRequest(
         'http://localhost:3000/api/cards',
@@ -219,7 +220,7 @@ describe('API & Capsule End-to-End Flow', () => {
         {
           title: 'Mural Límite Diario',
           theme: 'warm-spark',
-          unlockAt: futureUnlockAt,
+          ownerPassword: 'ClaveRateLimit2026',
         },
         { 'x-forwarded-for': '198.51.100.77' }
       )
@@ -274,11 +275,12 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(otherIpRes.status, 201);
 
     // ------------------------------------------------------------------
-    // c) Locked board BEFORE unlock_at: public GET MUST NOT leak message
+    // c) Locked board BEFORE unlock_at: public & wrong-case password MUST NOT leak message
     // ------------------------------------------------------------------
     for (const headers of [
       undefined,
       { 'x-owner-code': 'WRONGCODE1' },
+      { 'x-owner-code': ownerPassword.toLowerCase() }, // case-sensitive check
     ]) {
       const publicBeforeRes = await getBoardHandler(
         new NextRequest(
@@ -305,16 +307,28 @@ describe('API & Capsule End-to-End Flow', () => {
       }
     }
 
+    // Also confirm deterministic pre-unlock via nowOverride
+    const timeTravelLocked = await getBoardDetail(
+      createdBoard.slug,
+      undefined,
+      DEFAULT_UNLOCK_MS - 60_000
+    );
+    assert.ok(timeTravelLocked);
+    assert.equal(timeTravelLocked.isUnlocked, false);
+    assert.equal(timeTravelLocked.isOwner, false);
+    for (const card of timeTravelLocked.cards) {
+      assert.equal('message' in card, false);
+    }
+
     // ------------------------------------------------------------------
-    // d) Owner access with x-owner-code BEFORE unlock_at reads all messages
+    // d) Owner access with exact user-chosen password BEFORE unlock_at reads all messages
     // ------------------------------------------------------------------
-    const formattedOwnerCode = formatCodeWithSpacesAndLowercase(createdBoard.ownerCode);
     const ownerBeforeRes = await getBoardHandler(
       new NextRequest(
         `http://localhost:3000/api/boards/${createdBoard.slug}`,
         {
           method: 'GET',
-          headers: { 'x-owner-code': formattedOwnerCode },
+          headers: { 'x-owner-code': `  ${ownerPassword}  ` },
         }
       ),
       { params: Promise.resolve({ slug: createdBoard.slug }) }
@@ -332,7 +346,7 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(ownerMessages.get(card2Payload.card.id), secretMessage2);
 
     // ------------------------------------------------------------------
-    // e) PATCH /api/cards/[id] authorization + hiding cards
+    // e) PATCH /api/cards/[id] authorization (case-sensitive) + hiding cards
     // ------------------------------------------------------------------
     const patchNoCode = await patchCardHandler(
       buildJsonRequest(
@@ -344,23 +358,23 @@ describe('API & Capsule End-to-End Flow', () => {
     );
     assert.equal(patchNoCode.status, 401);
 
-    const patchWrongCode = await patchCardHandler(
+    const patchWrongCase = await patchCardHandler(
       buildJsonRequest(
         `http://localhost:3000/api/cards/${card1Payload.card.id}`,
         'PATCH',
         { isHidden: true },
-        { 'x-owner-code': 'INVALID999' }
+        { 'x-owner-code': ownerPassword.toLowerCase() }
       ),
       { params: Promise.resolve({ id: card1Payload.card.id }) }
     );
-    assert.equal(patchWrongCode.status, 401);
+    assert.equal(patchWrongCase.status, 401);
 
     const patchHideRes = await patchCardHandler(
       buildJsonRequest(
         `http://localhost:3000/api/cards/${card1Payload.card.id}`,
         'PATCH',
         { isHidden: true },
-        { 'x-owner-code': formattedOwnerCode }
+        { 'x-owner-code': ownerPassword }
       ),
       { params: Promise.resolve({ id: card1Payload.card.id }) }
     );
@@ -389,7 +403,7 @@ describe('API & Capsule End-to-End Flow', () => {
     const ownerAfterHideRes = await getBoardHandler(
       new NextRequest(
         `http://localhost:3000/api/boards/${createdBoard.slug}`,
-        { headers: { 'x-owner-code': createdBoard.ownerCode } }
+        { headers: { 'x-owner-code': ownerPassword } }
       ),
       { params: Promise.resolve({ slug: createdBoard.slug }) }
     );
@@ -408,7 +422,7 @@ describe('API & Capsule End-to-End Flow', () => {
     const afterUnlockDetail = await getBoardDetail(
       createdBoard.slug,
       undefined,
-      futureUnlockAt + 60_000
+      DEFAULT_UNLOCK_MS + 60_000
     );
     assert.ok(afterUnlockDetail);
     assert.equal(afterUnlockDetail.isUnlocked, true);
@@ -425,23 +439,23 @@ describe('API & Capsule End-to-End Flow', () => {
     // Past expires_at -> getBoardDetail returns null
     const expiredDetail = await getBoardDetail(
       createdBoard.slug,
-      createdBoard.ownerCode,
+      ownerPassword,
       createdBoard.expiresAt + 1
     );
     assert.equal(expiredDetail, null);
 
     // Also verify unlocked board directly through HTTP GET /api/boards/[slug]
     const pastUnlockWithinGrace = Date.now() - 60_000;
-    const unlockedHttpBoardRes = await createBoardHandler(
-      buildJsonRequest('http://localhost:3000/api/boards', 'POST', {
+    const unlockedBoardPassword = 'ClaveUnlocked2026';
+    const unlockedHttpBoard = await createBoard(
+      {
         title: 'Mural Ya Desbloqueado',
         theme: 'minimal-white',
+        ownerPassword: unlockedBoardPassword,
         unlockAt: pastUnlockWithinGrace,
-      })
+      },
+      'https://fin2026.example.test'
     );
-    assert.equal(unlockedHttpBoardRes.status, 201);
-    const unlockedHttpBoard =
-      (await unlockedHttpBoardRes.json()) as CreateBoardResponse;
 
     const uCardVisibleRes = await createCardHandler(
       buildJsonRequest('http://localhost:3000/api/cards', 'POST', {
@@ -467,7 +481,7 @@ describe('API & Capsule End-to-End Flow', () => {
         `http://localhost:3000/api/cards/${uCardHidden.card.id}`,
         'PATCH',
         { isHidden: true },
-        { 'x-owner-code': unlockedHttpBoard.ownerCode }
+        { 'x-owner-code': unlockedBoardPassword }
       ),
       { params: Promise.resolve({ id: uCardHidden.card.id }) }
     );
@@ -539,6 +553,7 @@ describe('API & Capsule End-to-End Flow', () => {
       {
         title: 'Mural Expirado Uno',
         theme: 'gold-night',
+        ownerPassword: 'ClaveExpirada1',
         unlockAt: thirtyFiveDaysAgo,
       },
       'https://fin2026.example.test',
@@ -592,10 +607,10 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(Number(remainingExpiredBoard1.rows[0].cnt), 0);
     assert.equal(Number(remainingExpiredCards1.rows[0].cnt), 0);
 
-    // Active boards remain intact!
+    // Active boards remain intact
     const activeStillThere = await getBoardDetail(
       createdBoard.slug,
-      createdBoard.ownerCode
+      ownerPassword
     );
     assert.ok(activeStillThere);
     assert.equal(activeStillThere.cardCount, 2);
@@ -605,6 +620,7 @@ describe('API & Capsule End-to-End Flow', () => {
       {
         title: 'Mural Expirado Dos',
         theme: 'gold-night',
+        ownerPassword: 'ClaveExpirada2',
         unlockAt: thirtyFiveDaysAgo,
       },
       'https://fin2026.example.test',
@@ -637,7 +653,7 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(cleanupPostJson.deletedBoards, 1);
     assert.equal(cleanupPostJson.deletedCards, 1);
 
-    // Direct cleanupExpiredBoards(futureNow) also purges future-expired active boards
+    // Direct cleanupExpiredBoards(futureNow) purges future-expired active boards
     const futurePurge = await cleanupExpiredBoards(createdBoard.expiresAt + 1000);
     assert.ok(futurePurge.deletedBoards >= 3);
     assert.ok(futurePurge.deletedCards >= 1);

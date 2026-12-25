@@ -1,6 +1,6 @@
 # Tarjetas de Fin de Año · Cápsula Infinita (2026 — 2027)
 
-Aplicación web estacional para crear un **muro/cápsula con movimiento infinito** de Fin de Año en segundos —sin registro, correos ni contraseñas—, compartir un enlace público por WhatsApp o Instagram para recibir tarjetas con mensajes y desbloquearlas juntos en la fecha programada (por defecto: **31 de diciembre de 2026 a las 00:00 VET**).
+Aplicación web estacional para crear un **muro/cápsula con movimiento infinito** de Fin de Año en segundos —sin registro ni correos—, eligiendo tu propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), compartirlo por WhatsApp para recibir tarjetas selladas y desbloquearlas juntas el **31 de diciembre a la medianoche (`00:00`, `-04:00`)**.
 
 Hecho y mantenido por **José Herrera**.
 
@@ -8,12 +8,14 @@ Hecho y mantenido por **José Herrera**.
 
 ## Características principales
 
-- **Muro Infinito (`/` y `/m/[slug]`):** Lienzo espacial interactivo con deriva continua a 60 fps, arrastre/paneo infinito, zoom con rueda o controles, botón para recentrar, respeto a `prefers-reduced-motion` y alternativa accesible en **Vista Cuadrícula**.
-- **Cápsula temporal privada:** Antes de `unlock_at`, el muro público solo muestra sobres sellados con la firma y fecha de envío; el texto de los mensajes permanece bloqueado en servidor.
-- **Acceso de propietario (`/abrir`):** Al crear un mural se genera un **código privado de 10 caracteres** sin caracteres ambiguos (`0`, `O`, `1`, `I`, `L`). Con el código puedes leer tarjetas antes de medianoche y ocultar o mostrar tarjetas (`PATCH /api/cards/[id]`).
-- **Descarga de tarjetas en PNG:** Exportación client-side en alta resolución (`1080×1350`) mediante `<canvas>` (`renderCardToPngBlob`) y botón de compartir archivos cuando el navegador lo soporta.
-- **Open Graph dinámico (`/m/[slug]/opengraph-image`):** Tarjeta de vista previa generada automáticamente para compartir en WhatsApp e Instagram.
-- **Vista de apoyo (`/cafe`, alias `/apoyar`):** Página festiva simple con copia en un clic para **Pago Móvil (Venezuela)** y **USDT Internacional (red ERC-20)**.
+- **Enlaces cortos de 4 caracteres (`/{slug}`):** Al crear un mural en `/` eliges el nombre, el tema visual y tu **clave privada** (4–64 caracteres); la plataforma genera un enlace corto sin caracteres ambiguos (`0/o/1/i/l`) y botones para **Compartir por WhatsApp** y **Guardar enlace en mi WhatsApp** (las rutas heredadas `/m/[slug]` redirigen automáticamente a `/{slug}`).
+- **Muro Infinito (`/` y `/{slug}`):** Lienzo espacial interactivo a 60 fps con deriva continua, arrastre infinito, zoom, botón para recentrar, soporte `prefers-reduced-motion` y **Vista Cuadrícula** accesible.
+- **Cápsula temporal privada:** Todas las tarjetas permanecen selladas hasta el **31 de diciembre de 2026 a las 00:00** (`DEFAULT_UNLOCK_MS`). Antes de esa hora, el endpoint público nunca incluye el texto de los mensajes.
+- **Acceso directo «Este es mi mural» + `/abrir`:** Dentro de tu mural puedes pulsar **«Este es mi mural»** e ingresar tu clave privada (mantenida solo en memoria) para leer mensajes anticipadamente y ocultar/mostrar tarjetas (`PATCH /api/cards/[id]`). También sigue disponible el portal `/abrir`.
+- **Estados de WhatsApp (9:16) y PNG:** Exportación client-side desde `<canvas>` tanto en formato **Estado de WhatsApp (`1080×1920`)** mediante **«Compartir en Estado de WhatsApp»** como en formato **tarjeta PNG (`1080×1350`)**.
+- **Open Graph dinámico (`/{slug}/opengraph-image`):** Vista previa generada dinámicamente para WhatsApp e Instagram.
+- **Vista de apoyo (`/cafe`, alias `/apoyar`):** Página festiva con copia en un clic para **Pago Móvil (Venezuela)** y **USDT Internacional (ERC-20)**.
+- **Panel Superadmin (`/admin`):** Consola privada protegida por cookie `HttpOnly` firmada con HMAC-SHA256 (`USERSUPERADMIN` / `CLAVESUPERADMIN`) con CRUD completo de murales/tarjetas y herramienta de purga (`expired`, `rate_limits`, `all`).
 
 ---
 
@@ -23,7 +25,7 @@ Hecho y mantenido por **José Herrera**.
 - **Estilos:** Tailwind CSS v4 (mobile-first)
 - **Base de datos:** Turso (libSQL) mediante `@libsql/client`
 - **Validación e iconos:** `zod` + `lucide-react`
-- **Despliegue y tareas programadas:** Vercel (Serverless + Vercel Cron)
+- **Despliegue y cron:** Vercel (Serverless + Vercel Cron)
 
 ---
 
@@ -31,10 +33,11 @@ Hecho y mantenido por **José Herrera**.
 
 - `db/schema.sql` — Esquema SQL (`boards`, `cards`, `rate_limits`) con `ON DELETE CASCADE`.
 - `scripts/init-db.ts` — Script CLI (`npm run db:init`) para inicializar el esquema.
-- `src/lib/boards.ts` — Lógica de creación, consulta, moderación y purga de cápsulas.
-- `src/lib/crypto.ts` — Códigos sin ambiguos, slugs normalizados y SHA-256 + `timingSafeEqual`.
+- `src/lib/boards.ts` — Lógica de creación, consulta, moderación, purga y operaciones Superadmin.
+- `src/lib/crypto.ts` — Slugs cortos, SHA-256 + `timingSafeEqual` y tokens HMAC para `/admin`.
+- `src/lib/admin-auth.ts` — Autenticación Superadmin mediante cookie `HttpOnly` (`fin2026_admin_session`).
 - `src/lib/rate-limit.ts` — Límite diario por hash de IP (`30` tarjetas/día, `15` murales/día).
-- `src/app/api/*` — Endpoints Serverless (`/api/boards`, `/api/boards/[slug]`, `/api/cards`, `/api/cards/[id]`, `/api/cron/cleanup`).
+- `src/app/api/*` — Endpoints públicos (`/api/boards`, `/api/boards/[slug]`, `/api/cards`, `/api/cards/[id]`, `/api/cron/cleanup`) y administrativos (`/api/admin/*`).
 - `vercel.json` — Cron diario (`0 5 * * *`) apuntando a `/api/cron/cleanup`.
 
 ---
@@ -47,19 +50,21 @@ Hecho y mantenido por **José Herrera**.
    npm install
    ```
 
-2. **Configura variables locales (opcional para desarrollo offline):**
+2. **Configura variables locales:**
 
    ```bash
    cp .env.example .env.local
    ```
 
-   Si no defines `TURSO_DATABASE_URL` en desarrollo, `src/lib/env.ts` utiliza automáticamente SQLite local en `file:./local-dev.db` y un `CODE_SALT` de desarrollo. Para usar un archivo local explícito en `.env.local`:
+   Si no defines `TURSO_DATABASE_URL` en desarrollo, `src/lib/env.ts` utiliza automáticamente SQLite local en `file:./local-dev.db` y un `CODE_SALT` de desarrollo. Para usar almacenamiento local y habilitar `/admin` en local, configura en `.env.local` (ignorado por Git):
 
    ```env
    TURSO_DATABASE_URL=file:./local-dev.db
    CODE_SALT=tu-salt-local-aleatorio
    APP_BASE_URL=http://localhost:3000
    CRON_SECRET=tu-secreto-cron-local
+   USERSUPERADMIN=tu-usuario-admin-local
+   CLAVESUPERADMIN=tu-clave-admin-segura
    ```
 
 3. **Inicializa la base de datos y arranca el servidor:**
@@ -99,38 +104,41 @@ Aplica `db/schema.sql` directamente con la CLI de Turso:
 turso db shell fin2026 < db/schema.sql
 ```
 
-O usando el script del proyecto (con `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN` definidos en `.env.local` o en tu entorno):
+O mediante el script del proyecto (con `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN` definidos en `.env.local` o en tu entorno):
 
 ```bash
 npm run db:init
 ```
 
-> Nota: `ensureSchema()` en `src/lib/db.ts` también ejecuta `CREATE TABLE IF NOT EXISTS` de forma idempotente en el arranque, aunque inicializar con `db/schema.sql` o `npm run db:init` deja las tablas listas antes del primer tráfico.
+> Nota: `ensureSchema()` en `src/lib/db.ts` también ejecuta `CREATE TABLE IF NOT EXISTS` de forma idempotente en tiempo de ejecución.
 
 ### 2. Variables de entorno en Vercel
 
-Configura las siguientes variables en **Project Settings → Environment Variables** (nunca subas tokens reales a Git):
+Configura estas variables en **Project Settings → Environment Variables** (nunca subas valores reales al repositorio Git):
 
 | Variable | Descripción | Ejemplo |
 | --- | --- | --- |
 | `TURSO_DATABASE_URL` | URL `libsql://` de tu base Turso | `libsql://fin2026-usuario.turso.io` |
 | `TURSO_AUTH_TOKEN` | Token de lectura/escritura generado con `turso db tokens create` | *(secreto en Vercel)* |
-| `CODE_SALT` | Cadena aleatoria larga para hashear códigos privados e IPs diarias | *(generar con `openssl rand -hex 32`)* |
-| `APP_BASE_URL` | URL pública canónica para enlaces compartidos y Open Graph | `https://fin2026-2027.vercel.app` |
+| `CODE_SALT` | Cadena aleatoria larga para hashear claves privadas e IPs diarias | *(generar con `openssl rand -hex 32`)* |
+| `APP_BASE_URL` | URL pública canónica para enlaces cortos y Open Graph | `https://fin2026-2027.vercel.app` |
 | `CRON_SECRET` | Secreto Bearer utilizado por Vercel Cron para `/api/cron/cleanup` | *(generar con `openssl rand -hex 32`)* |
+| `USERSUPERADMIN` | Usuario para acceder al panel `/admin` | `tu-usuario-superadmin` |
+| `CLAVESUPERADMIN` | Clave secreta para iniciar sesión en `/admin` | *(clave fuerte en Vercel)* |
 
-### 3. Despliegue
+### 3. Despliegue y limpieza previa al lanzamiento
 
-Conecta el repositorio en Vercel o usa `vercel --prod`. El comando de build estándar es `npm run build`, y `vercel.json` registra automáticamente la tarea diaria `/api/cron/cleanup` (`0 5 * * *`). Para la lista completa de verificación en producción, consulta [DEPLOY.md](./DEPLOY.md).
+Conecta el repositorio en Vercel o ejecuta `vercel --prod`. Antes de abrir el sitio al público tras tus pruebas de humo en producción, entra a **`/admin`** con `USERSUPERADMIN` y `CLAVESUPERADMIN`, abre la sección de purga total y confirma **`BORRAR TODO`** para dejar `0` murales, `0` tarjetas y `0` rate limits de prueba. Consulta la guía paso a paso en [DEPLOY.md](./DEPLOY.md).
 
 ---
 
 ## Seguridad implementada
 
-- **Códigos privados hasheados:** Solo se almacena `owner_hash` (`SHA-256(código_normalizado + CODE_SALT)`) y se verifica con `crypto.timingSafeEqual`. `owner_hash` nunca se devuelve al cliente.
-- **Sin filtración de mensajes sellados:** Antes de `unlock_at` y sin cabecera `x-owner-code` válida, `GET /api/boards/[slug]` ni siquiera consulta la columna `message` ni la incluye en el JSON.
+- **Claves privadas hasheadas:** Solo se almacena `owner_hash` (`SHA-256(clave_recortada + CODE_SALT)` sensible a mayúsculas/minúsculas) y se valida con `crypto.timingSafeEqual`. Nunca se devuelve `owner_hash` ni la clave en JSON.
+- **Sin filtración de mensajes sellados:** Antes de `unlock_at` y sin cabecera `x-owner-code` válida, `GET /api/boards/[slug]` ni siquiera consulta la columna `message` ni la incluye en la respuesta.
 - **Moderación estricta:** Las tarjetas ocultas (`is_hidden = 1`) se excluyen completamente de `GET /api/boards/[slug]` público y `PATCH /api/cards/[id]` exige `x-owner-code` válido.
-- **Protección anti-spam y SQL segura:** Validación con `zod`, campo *honeypot* (`website`), límite diario por hash SHA-256 de IP (`rate_limits`) y consultas SQL parametrizadas con `@libsql/client`.
+- **Panel Superadmin aislado:** Todas las rutas `/api/admin/*` verifican una cookie `HttpOnly`, `SameSite=Lax` (`Secure` en producción) firmada con HMAC-SHA256 derivada de `CODE_SALT` y `CLAVESUPERADMIN`, y `/admin` lleva `robots: { index: false, follow: false }`.
+- **Anti-spam y SQL segura:** Validación con `zod`, *honeypot* (`website`), límite diario por hash SHA-256 de IP (`rate_limits`) y consultas SQL parametrizadas con `@libsql/client`.
 - **Sin XSS ni cabeceras débiles:** Cero usos de `dangerouslySetInnerHTML`, `innerHTML` o `eval`; `next.config.ts` envía `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin` y `Permissions-Policy`.
 
 ---

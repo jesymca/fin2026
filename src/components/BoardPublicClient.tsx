@@ -1,17 +1,27 @@
 'use client';
 
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
-  KeyRound,
+  Crown,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
   Mail,
   Plus,
+  RefreshCw,
   Share2,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { THEME_META } from '@/lib/constants';
-import type { BoardCardItem, BoardDetailResponse } from '@/lib/types';
+import type {
+  BoardCardItem,
+  BoardDetailResponse,
+  PatchCardResponse,
+} from '@/lib/types';
 import { AuthorFooter } from './AuthorFooter';
 import { CardModal } from './CardModal';
 import { CopyButton } from './CopyButton';
@@ -40,24 +50,154 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
   const [selectedCard, setSelectedCard] = useState<BoardCardItem | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
 
+  // Owner password-only mode state (kept strictly in memory)
+  const [ownerPassword, setOwnerPassword] = useState<string | null>(null);
+  const [ownerModalOpen, setOwnerModalOpen] = useState(false);
+  const [ownerPasswordInput, setOwnerPasswordInput] = useState('');
+  const [showOwnerPassword, setShowOwnerPassword] = useState(false);
+  const [ownerUnlockLoading, setOwnerUnlockLoading] = useState(false);
+  const [ownerError, setOwnerError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [togglingCardId, setTogglingCardId] = useState<string | null>(null);
+
   const themeMeta = THEME_META[board.theme] ?? THEME_META['gold-night'];
   const isLight = themeMeta.isLight;
 
-  const refreshBoard = useCallback(async () => {
+  useEffect(() => {
+    if (!ownerModalOpen) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOwnerModalOpen(false);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [ownerModalOpen]);
+
+  const refreshBoard = useCallback(
+    async (explicitCode?: string | null) => {
+      const codeToUse =
+        explicitCode !== undefined ? explicitCode : ownerPassword;
+      setRefreshing(true);
+      try {
+        const headers: HeadersInit = {};
+        if (codeToUse) {
+          headers['x-owner-code'] = codeToUse;
+        }
+        const response = await fetch(
+          `/api/boards/${encodeURIComponent(board.slug)}`,
+          {
+            headers,
+            cache: 'no-store',
+          }
+        );
+        if (!response.ok) return;
+        const updated = (await response.json()) as BoardDetailResponse;
+        if (updated && updated.slug) {
+          setBoard(updated);
+        }
+      } catch {
+        // Keep existing board view on transient network failure
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [board.slug, ownerPassword]
+  );
+
+  async function handleOwnerUnlockSubmit(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
+    event.preventDefault();
+    setOwnerError(null);
+
+    const trimmedPassword = ownerPasswordInput.trim();
+    if (!trimmedPassword) {
+      setOwnerError('Ingresa tu clave privada para abrir tu mural.');
+      return;
+    }
+
+    setOwnerUnlockLoading(true);
     try {
       const response = await fetch(
         `/api/boards/${encodeURIComponent(board.slug)}`,
-        { cache: 'no-store' }
+        {
+          method: 'GET',
+          headers: {
+            'x-owner-code': trimmedPassword,
+          },
+          cache: 'no-store',
+        }
       );
-      if (!response.ok) return;
-      const updated = (await response.json()) as BoardDetailResponse;
-      if (updated && updated.slug) {
-        setBoard(updated);
+
+      const payload = (await response.json().catch(() => null)) as
+        | (BoardDetailResponse & { error?: string })
+        | null;
+
+      if (!response.ok || !payload || !payload.isOwner) {
+        setOwnerError('Clave privada incorrecta. Verifica e intenta de nuevo.');
+        return;
       }
+
+      setOwnerPassword(trimmedPassword);
+      setBoard(payload);
+      setOwnerPasswordInput('');
+      setShowOwnerPassword(false);
+      setOwnerModalOpen(false);
     } catch {
-      // Keep existing board view on transient network failure
+      setOwnerError('Error de conexión al verificar la clave privada.');
+    } finally {
+      setOwnerUnlockLoading(false);
     }
-  }, [board.slug]);
+  }
+
+  async function handleExitOwnerMode() {
+    setOwnerPassword(null);
+    setSelectedCard(null);
+    await refreshBoard(null);
+  }
+
+  async function handleToggleCardHidden(card: BoardCardItem) {
+    if (!ownerPassword) return;
+    const nextHidden = !card.isHidden;
+    setTogglingCardId(card.id);
+
+    try {
+      const response = await fetch(
+        `/api/cards/${encodeURIComponent(card.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-owner-code': ownerPassword,
+          },
+          body: JSON.stringify({ isHidden: nextHidden }),
+        }
+      );
+
+      const payload = (await response.json().catch(() => null)) as
+        | PatchCardResponse
+        | null;
+
+      if (!response.ok || !payload?.ok) {
+        return;
+      }
+
+      setBoard((prev) => ({
+        ...prev,
+        cards: prev.cards.map((item) =>
+          item.id === card.id ? { ...item, isHidden: payload.isHidden } : item
+        ),
+      }));
+      setSelectedCard((prev) =>
+        prev && prev.id === card.id
+          ? { ...prev, isHidden: payload.isHidden }
+          : prev
+      );
+    } finally {
+      setTogglingCardId(null);
+    }
+  }
 
   function handleCardCreated(newCard: BoardCardItem) {
     setBoard((prev) => ({
@@ -69,12 +209,15 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
 
   const shareUrl =
     mounted && typeof window !== 'undefined'
-      ? `${window.location.origin}/m/${board.slug}`
-      : `/m/${board.slug}`;
+      ? `${window.location.origin}/${board.slug}`
+      : `/${board.slug}`;
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
     `✨ Deja una tarjeta en nuestro muro de Fin de Año "${board.title}" antes de medianoche:\n${shareUrl}`
   )}`;
+
+  const visibleCount = board.cards.filter((c) => !c.isHidden).length;
+  const hiddenCount = board.cards.length - visibleCount;
 
   return (
     <div className={`relative min-h-screen overflow-x-hidden ${themeMeta.bgClass}`}>
@@ -95,18 +238,92 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
             <span>Crear otro mural</span>
           </Link>
 
-          <Link
-            href={`/abrir?slug=${encodeURIComponent(board.slug)}`}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
-              isLight
-                ? 'border-amber-900/20 bg-white/80 text-amber-900 hover:bg-white'
-                : 'border-amber-300/25 bg-amber-400/10 text-amber-200 hover:bg-amber-400/20'
+          <button
+            type="button"
+            onClick={() => {
+              if (board.isOwner) {
+                void refreshBoard();
+              } else {
+                setOwnerError(null);
+                setOwnerModalOpen(true);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+              board.isOwner
+                ? isLight
+                  ? 'border-emerald-700/30 bg-emerald-100 text-emerald-950'
+                  : 'border-emerald-400/45 bg-emerald-500/20 text-emerald-100'
+                : isLight
+                  ? 'border-amber-900/25 bg-amber-100/90 text-amber-950 hover:bg-amber-200/80'
+                  : 'border-amber-300/35 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
             }`}
           >
-            <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Abrir con código</span>
-          </Link>
+            <Crown className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {board.isOwner ? 'Modo propietario activo' : 'Este es mi mural'}
+            </span>
+          </button>
         </header>
+
+        {/* Active Owner Control Bar */}
+        {board.isOwner ? (
+          <div
+            className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-xs sm:text-sm ${
+              isLight
+                ? 'border-emerald-700/25 bg-emerald-50/90 text-emerald-950'
+                : 'border-emerald-400/35 bg-emerald-950/45 text-emerald-100 backdrop-blur-md'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 font-bold">
+                <Crown className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                <span>Modo Propietario Activo</span>
+              </span>
+              <span aria-hidden="true" className="opacity-40">
+                ·
+              </span>
+              <span>
+                {visibleCount} {visibleCount === 1 ? 'visible' : 'visibles'} ·{' '}
+                {hiddenCount} {hiddenCount === 1 ? 'oculta' : 'ocultas'}
+              </span>
+              <span className="hidden opacity-75 sm:inline">
+                (Toca cualquier tarjeta para leerla, ocultarla o compartirla en WhatsApp)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void refreshBoard()}
+                disabled={refreshing}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  isLight
+                    ? 'border-emerald-800/25 bg-white text-emerald-900 hover:bg-emerald-100'
+                    : 'border-white/15 bg-white/10 text-emerald-50 hover:bg-white/15'
+                }`}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Actualizar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExitOwnerMode()}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 ${
+                  isLight
+                    ? 'border-rose-700/25 bg-white text-rose-800 hover:bg-rose-50'
+                    : 'border-rose-400/35 bg-rose-500/15 text-rose-100 hover:bg-rose-500/25'
+                }`}
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Salir de modo propietario</span>
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Hero / Board summary */}
         <section className="mt-7 flex flex-col items-center text-center sm:mt-9">
@@ -142,12 +359,12 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               unlockAt={board.unlockAt}
               isUnlocked={board.isUnlocked}
               isLight={isLight}
-              onUnlocked={refreshBoard}
+              onUnlocked={() => void refreshBoard()}
             />
           </div>
 
           {/* Primary Actions */}
-          <div className="mt-6 flex w-full max-w-2xl flex-wrap items-center justify-center gap-2.5 sm:gap-3">
+          <div className="mt-6 flex w-full max-w-3xl flex-wrap items-center justify-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setLeaveOpen(true)}
@@ -174,6 +391,24 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               <Share2 className="h-4 w-4" aria-hidden="true" />
               <span>WhatsApp</span>
             </a>
+
+            {!board.isOwner ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOwnerError(null);
+                  setOwnerModalOpen(true);
+                }}
+                className={`inline-flex items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                  isLight
+                    ? 'border-amber-900/25 bg-white/85 text-amber-950 hover:bg-amber-50'
+                    : 'border-amber-300/35 bg-amber-400/10 text-amber-100 hover:bg-amber-400/20'
+                }`}
+              >
+                <Crown className="h-4 w-4" aria-hidden="true" />
+                <span>Este es mi mural</span>
+              </button>
+            ) : null}
           </div>
         </section>
 
@@ -190,12 +425,140 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
         </div>
       </div>
 
+      {/* Password-Only Owner Unlock Modal */}
+      {ownerModalOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="owner-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setOwnerModalOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-md rounded-3xl border border-amber-300/30 bg-[#0d1426] p-5 text-amber-50 shadow-2xl sm:p-7"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-300/35 bg-amber-400/15 text-amber-200">
+                  <Crown className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2
+                    id="owner-modal-title"
+                    className="font-display text-xl font-semibold text-amber-50"
+                  >
+                    Este es mi mural
+                  </h2>
+                  <p className="text-xs text-amber-100/75">
+                    Abre y modera las tarjetas con tu clave privada.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setOwnerModalOpen(false)}
+                aria-label="Cerrar ventana"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-amber-100 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleOwnerUnlockSubmit}
+              className="mt-5 space-y-4"
+              noValidate
+            >
+              <div>
+                <label
+                  htmlFor="modal-owner-password"
+                  className="block text-sm font-semibold text-amber-100"
+                >
+                  Tu clave privada
+                </label>
+                <div className="relative mt-1.5">
+                  <input
+                    id="modal-owner-password"
+                    name="ownerPassword"
+                    type={showOwnerPassword ? 'text' : 'password'}
+                    required
+                    autoFocus
+                    autoComplete="current-password"
+                    value={ownerPasswordInput}
+                    onChange={(event) => {
+                      setOwnerPasswordInput(event.target.value);
+                      if (ownerError) setOwnerError(null);
+                    }}
+                    placeholder="Escribe la clave que elegiste al crear el mural"
+                    className="w-full rounded-2xl border border-white/15 bg-black/40 py-3 pr-12 pl-4 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOwnerPassword((prev) => !prev)}
+                    aria-label={
+                      showOwnerPassword
+                        ? 'Ocultar clave privada'
+                        : 'Mostrar clave privada'
+                    }
+                    className="absolute top-1/2 right-2.5 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-xl text-amber-200/75 transition hover:bg-white/10 hover:text-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    {showOwnerPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {ownerError ? (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3.5 py-2.5 text-xs font-medium text-rose-100"
+                >
+                  {ownerError}
+                </p>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={ownerUnlockLoading}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-md transition hover:brightness-105 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+              >
+                {ownerUnlockLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Verificando clave...</span>
+                  </>
+                ) : (
+                  <>
+                    <Crown className="h-4 w-4" aria-hidden="true" />
+                    <span>Entrar a mi mural</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
       <CardModal
         card={selectedCard}
         boardTitle={board.title}
         boardSlug={board.slug}
+        shareUrl={shareUrl}
         isUnlocked={board.isUnlocked}
         isOwner={board.isOwner}
+        togglingHidden={
+          selectedCard ? togglingCardId === selectedCard.id : false
+        }
+        onToggleHidden={handleToggleCardHidden}
+        onRequestOwnerUnlock={() => {
+          setOwnerError(null);
+          setOwnerModalOpen(true);
+        }}
         onClose={() => setSelectedCard(null)}
       />
 

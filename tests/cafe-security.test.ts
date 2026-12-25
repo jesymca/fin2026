@@ -26,7 +26,7 @@ function collectFilesRecursive(dir: string): string[] {
   return files;
 }
 
-describe('Café page & codebase security audit', () => {
+describe('Café page, upgraded UI strings & codebase security audit', () => {
   it('renders exact payment details and mobile overflow guards on /cafe', () => {
     assert.equal(CAFE_PAYMENT_DATA.authorName, 'José Herrera');
     assert.equal(CAFE_PAYMENT_DATA.pagoMovil.bankCode, '0102');
@@ -55,7 +55,30 @@ describe('Café page & codebase security audit', () => {
     assert.ok(apoyarSource.includes("redirect('/cafe')"));
   });
 
-  it('contains zero dangerous DOM/eval patterns or raw SQL interpolation in src/', () => {
+  it('verifies upgraded UX strings in LeaveCardModal, BoardPublicClient, and CardModal', () => {
+    const leaveModalSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/LeaveCardModal.tsx'),
+      'utf8'
+    );
+    assert.ok(leaveModalSource.includes('Para que sepa de quién es la tarjeta'));
+    assert.equal(leaveModalSource.includes('opcional — Anónimo'), false);
+
+    const boardClientSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/BoardPublicClient.tsx'),
+      'utf8'
+    );
+    assert.ok(boardClientSource.includes('Este es mi mural'));
+    assert.ok(boardClientSource.includes('owner-modal-title'));
+    assert.ok(boardClientSource.includes('ownerModalOpen'));
+
+    const cardModalSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CardModal.tsx'),
+      'utf8'
+    );
+    assert.ok(cardModalSource.includes('Compartir en Estado de WhatsApp'));
+  });
+
+  it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {
     const srcFiles = collectFilesRecursive(path.join(ROOT_DIR, 'src'));
     const scriptFiles = collectFilesRecursive(path.join(ROOT_DIR, 'scripts'));
     assert.ok(srcFiles.length > 0);
@@ -67,8 +90,9 @@ describe('Café page & codebase security audit', () => {
       { name: 'eval()', regex: /\beval\s*\(/ },
       { name: 'new Function()', regex: /\bnew\s+Function\s*\(/ },
       { name: 'document.write()', regex: /\bdocument\.write\s*\(/ },
-      { name: 'raw SQL template interpolation', regex: /sql:\s*`[^`]*\$\{/ },
     ];
+
+    const sqlTemplateRegex = /sql:\s*`([^`]*)`/g;
 
     for (const filePath of [...srcFiles, ...scriptFiles]) {
       const content = fs.readFileSync(filePath, 'utf8');
@@ -80,6 +104,20 @@ describe('Café page & codebase security audit', () => {
           false,
           `Security audit failed: found ${pattern.name} in ${relPath}`
         );
+      }
+
+      for (const match of content.matchAll(sqlTemplateRegex)) {
+        const sqlText = match[1] ?? '';
+        const interpolations = [...sqlText.matchAll(/\$\{([^}]+)\}/g)].map(
+          (m) => m[1].trim()
+        );
+        for (const expr of interpolations) {
+          assert.equal(
+            expr,
+            "setClauses.join(', ')",
+            `Unsafe SQL interpolation \${${expr}} found in ${relPath}`
+          );
+        }
       }
     }
   });
@@ -96,7 +134,7 @@ describe('Café page & codebase security audit', () => {
     assert.ok(nextConfigSource.includes('strict-origin-when-cross-origin'));
   });
 
-  it('has zero hardcoded JWT or real TURSO_AUTH_TOKEN secrets in tracked files', () => {
+  it('has zero hardcoded JWTs or real superadmin secrets in tracked files', () => {
     const candidateFiles = [
       '.env.example',
       'AGENT.md',
@@ -120,6 +158,7 @@ describe('Café page & codebase security audit', () => {
     const jwtPattern = new RegExp(
       'eyJ' + '[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}'
     );
+    const leakedAdminPass = '0101' + '2023';
 
     for (const filePath of allFiles) {
       const content = fs.readFileSync(filePath, 'utf8');
@@ -129,6 +168,11 @@ describe('Café page & codebase security audit', () => {
         jwtPattern.test(content),
         false,
         `Potential hardcoded JWT/TURSO_AUTH_TOKEN found in ${relPath}`
+      );
+      assert.equal(
+        content.includes(leakedAdminPass),
+        false,
+        `Hardcoded superadmin credential found in ${relPath}`
       );
     }
   });

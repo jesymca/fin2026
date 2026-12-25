@@ -161,7 +161,7 @@ export function LeaveCardModal({
             <p className="mt-2 max-w-sm text-sm leading-relaxed text-amber-100/80">
               {isUnlocked
                 ? 'Tu deseo ya es visible en el muro infinito para celebrar juntos.'
-                : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el momento de apertura.'}
+                : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre a medianoche.'}
             </p>
             <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
               <button
@@ -213,8 +213,8 @@ export function LeaveCardModal({
                 maxLength={MAX_SENDER_LENGTH}
                 value={senderName}
                 onChange={(event) => setSenderName(event.target.value)}
-                placeholder="Tu nombre o firma (opcional — Anónimo)"
-                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                placeholder="Para que sepa de quién es la tarjeta"
+                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-amber-50 placeholder:text-amber-100/45 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
               />
             </div>
 

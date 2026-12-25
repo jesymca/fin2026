@@ -65,6 +65,14 @@ const OG_PALETTE: Record<
   },
 };
 
+function sanitizeOgText(text: string, fallback: string): string {
+  const cleaned = text
+    .replace(/[^\p{L}\p{N}\p{P}\p{Z}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || fallback;
+}
+
 export default async function Image({ params }: OgProps) {
   const { slug } = await params;
 
@@ -88,13 +96,6 @@ export default async function Image({ params }: OgProps) {
   }
 
   const palette = OG_PALETTE[themeId];
-  const sanitizeOgText = (text: string, fallback: string) => {
-    const cleaned = text
-      .replace(/[^\p{L}\p{N}\p{P}\p{Z}]/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return cleaned || fallback;
-  };
   const safeBoardTitle = sanitizeOgText(boardTitle, 'Mural de Fin de Año');
   const themeLabel = THEME_META[themeId]?.label ?? 'Noche Dorada';
   const countText =
@@ -146,35 +147,35 @@ export default async function Image({ params }: OgProps) {
             width: '100%',
           }}
         >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                padding: '10px 22px',
-                borderRadius: '999px',
-                background: palette.pillBg,
-                border: `1px solid ${palette.border}`,
-                fontSize: '22px',
-                fontFamily: 'sans-serif',
-                fontWeight: 700,
-                color: palette.accent,
-              }}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              padding: '10px 22px',
+              borderRadius: '999px',
+              background: palette.pillBg,
+              border: `1px solid ${palette.border}`,
+              fontSize: '22px',
+              fontFamily: 'sans-serif',
+              fontWeight: 700,
+              color: palette.accent,
+            }}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={palette.accent}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke={palette.accent}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
-              </svg>
-              <span>TARJETAS DE FIN DE AÑO · 2026 - 2027</span>
-            </div>
+              <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+            </svg>
+            <span>TARJETAS DE FIN DE AÑO · 2026 - 2027</span>
+          </div>
 
           <div
             style={{

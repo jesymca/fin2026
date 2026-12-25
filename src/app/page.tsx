@@ -16,23 +16,23 @@ export default function HomePage() {
   const steps = [
     {
       number: '01',
-      title: 'Crea tu mural en segundos',
+      title: 'Crea tu mural con enlace corto y tu propia clave',
       description:
-        'Elige un título festivo, una atmósfera de Fin de Año y la hora en que se abrirá la cápsula.',
+        'Ponle nombre, elige una atmósfera festiva y define tu clave privada en segundos para obtener un link corto de 4 caracteres.',
       icon: Wand2,
     },
     {
       number: '02',
-      title: 'Comparte por WhatsApp o Instagram',
+      title: 'Comparte por WhatsApp y guarda tu link',
       description:
-        'Tus amigos y familia dejan tarjetas con diseños navideños sin tener que crear cuentas.',
+        'Invita a tus seres queridos a dejar tarjetas sin registro y guarda tu enlace corto para volver cuando quieras.',
       icon: Send,
     },
     {
       number: '03',
-      title: 'Desbloqueen juntos a medianoche',
+      title: 'Ábranlas el 31 de diciembre y compártelas en WhatsApp',
       description:
-        'Explora el muro con movimiento infinito, guarda tus favoritos en PNG o modera con tu código privado.',
+        'Todas se revelan a medianoche (o entra antes con «Este es mi mural») y sube tus favoritas directo a tus Estados de WhatsApp.',
       icon: Clock,
     },
   ];
@@ -76,7 +76,7 @@ export default function HomePage() {
         {/* Hero */}
         <section className="mx-auto mt-10 max-w-3xl text-center sm:mt-14">
           <p className="inline-flex items-center gap-1.5 rounded-full border border-rose-300/25 bg-rose-500/10 px-3 py-1 text-xs font-semibold tracking-wide text-rose-200">
-            <span>✦ Cápsula colectiva sin registro ni contraseñas ✦</span>
+            <span>✦ Cápsula colectiva sin registro ni correos ✦</span>
           </p>
 
           <h1 className="font-display mt-4 text-3xl leading-[1.12] font-semibold tracking-tight text-amber-50 sm:text-5xl">
@@ -87,8 +87,9 @@ export default function HomePage() {
           </h1>
 
           <p className="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-amber-100/80 sm:text-base">
-            Crea tu cápsula en segundos, recibe tarjetas selladas de tus seres
-            queridos y ábranlas juntos cuando llegue el 31 de diciembre.
+            Crea tu cápsula con enlace corto y tu propia clave, recibe tarjetas
+            selladas de tus seres queridos y ábranlas juntos el 31 de diciembre a
+            medianoche.
           </p>
         </section>
 
@@ -171,7 +172,7 @@ export default function HomePage() {
                 className="inline-flex items-center gap-2 rounded-2xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
               >
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                <span>Ya tengo un código</span>
+                <span>Ya tengo mi clave</span>
               </Link>
             </div>
           </div>

@@ -1,21 +1,23 @@
-# AGENT.md — Plataforma de Tarjetas de Fin de Año (Estilo `abeto.app`)
+# AGENT.md — Plataforma de Tarjetas de Fin de Año (`fin2026`)
 
 ## 1. Objetivo del Proyecto
-Construir una aplicación web estacional y viral para **Fin de Año** donde cualquier persona puede crear un **Muro/Cápsula con movimiento infinito de Fin de Año muy lindo** en segundos (sin registro, correo ni contraseñas), compartir un enlace público para recibir **tarjetas con mensajes** y desbloquearlas con un **código privado** en la fecha programada (por defecto: 31 de diciembre a las 00:00).
+Construir una aplicación web estacional y viral para **Fin de Año** donde cualquier persona puede crear un **Muro/Cápsula con movimiento infinito de Fin de Año** en segundos (sin registro ni correos), eligiendo su propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), recibir **tarjetas con mensajes** y desbloquearlas juntas el **31 de diciembre a las 00:00** (`2026-12-31T00:00:00-04:00`).
 
-El proyecto está firmado y mantenido por **José Herrera**, e incluye una invitación cálida a «invitar un café» que lleva a una vista de apoyo (`/cafe`) muy simple, festiva y de Fin de Año con **dos opciones de pago con copia en un clic**:
+El proyecto está firmado y mantenido por **José Herrera**, e incluye una invitación cálida a «invitar un café» que lleva a una vista de apoyo (`/cafe`, alias `/apoyar`) con **dos opciones de pago con copia en un clic**:
 1. **Pago Móvil (solo Venezuela)**
 2. **USDT Internacional (red ERC-20)**
 
+Además, incorpora un **panel Superadmin (`/admin`)** protegido por sesión HMAC `HttpOnly` para administración CRUD completa de murales y tarjetas, así como purga de datos de prueba antes de producción.
+
 ## 2. Stack Tecnológico Obligatorio
-- **Runtime / Framework:** Next.js (App Router) con TypeScript (preferido por SSR y Open Graph dinámicos para WhatsApp/Instagram).
+- **Runtime / Framework:** Next.js 16 (App Router) con React 19 y TypeScript (SSR y Open Graph dinámicos para WhatsApp/Instagram).
 - **Base de datos:** Turso (libSQL) usando `@libsql/client`.
-- **Estilos:** Tailwind CSS (mobile-first, rápido y limpio).
-- **Despliegue:** Vercel (compatible con `npm run build` y Serverless runtime).
-- **Seguridad:** Hash SHA-256 con salt para códigos privados, validación de entradas con `zod`, sanitización de salida (sin `dangerouslySetInnerHTML`), rate limiting básico por hash de IP diaria.
+- **Estilos:** Tailwind CSS v4 (mobile-first, rápido y limpio).
+- **Despliegue:** Vercel (compatible con `npm run build`, Serverless runtime y Vercel Cron).
+- **Seguridad:** Hash SHA-256 con salt (`CODE_SALT`) para claves privadas, comparación en tiempo constante (`timingSafeEqual`), sesión Superadmin firmada con HMAC-SHA256 (`HttpOnly`), validación de entradas con `zod`, sanitización de salida (sin `dangerouslySetInnerHTML`), rate limiting diario por hash de IP.
 
 ## 3. Variables de Entorno (`.env.example`)
-> **Nota de seguridad:** Nunca subas tokens reales (`TURSO_AUTH_TOKEN`, `CODE_SALT`, `CRON_SECRET`) al repositorio Git. Configúralos directamente en Vercel Environment Variables o en tu archivo `.env.local` (ignorado por Git).
+> **Nota de seguridad:** Nunca subas tokens ni credenciales reales (`TURSO_AUTH_TOKEN`, `CODE_SALT`, `CRON_SECRET`, `USERSUPERADMIN`, `CLAVESUPERADMIN`) al repositorio Git. Configúralos directamente en Vercel Environment Variables o en tu archivo `.env.local` (ignorado por Git).
 
 ```env
 TURSO_DATABASE_URL=libsql://2026-herrejose.aws-ap-northeast-1.turso.io
@@ -23,10 +25,12 @@ TURSO_AUTH_TOKEN=REEMPLAZA_CON_TU_TURSO_AUTH_TOKEN
 CODE_SALT=cadena-aleatoria-larga-para-hash
 APP_BASE_URL=https://fin2026-2027.vercel.app
 CRON_SECRET=cadena-secreta-para-purga
+USERSUPERADMIN=reemplaza-con-tu-usuario-superadmin
+CLAVESUPERADMIN=reemplaza-con-tu-clave-superadmin
 ```
 
 ## 4. Esquema de Base de Datos (Turso / libSQL)
-Definido en `db/schema.sql` con inicialización idempotente (`IF NOT EXISTS`) tanto en script como automática en tiempo de ejecución (`ensureSchema()`):
+Definido en `db/schema.sql` con inicialización idempotente (`IF NOT EXISTS`) tanto en `npm run db:init` (`scripts/init-db.ts`) como automática en tiempo de ejecución (`ensureSchema()`):
 
 ```sql
 CREATE TABLE IF NOT EXISTS boards (
@@ -63,54 +67,50 @@ CREATE TABLE IF NOT EXISTS rate_limits (
 
 ### Páginas (Frontend)
 1. **`/` — Crear Muro:**
-   - Formulario mínimo: Título del mural, selector de tema visual (`gold-night`, `midnight-blue`, `warm-spark`, `minimal-white`), selector de hora de apertura (por defecto `2026-12-31T00:00:00-04:00` o configurable según zona horaria del navegador).
-   - Al crear: mostrar pantalla de éxito con:
-     - **Enlace público** para compartir (`/m/[slug]`) + botón de copiar / compartir por WhatsApp.
-     - **Código privado** (10 caracteres alfanuméricos sin ambiguos como `0/O`, `1/I/L`) con advertencia clara de guardarlo porque **no se puede recuperar**.
-   - Bloque de cierre firmado por **José Herrera** con botón **«Invítame un café»** que navega a `/cafe`.
+   - Formulario mínimo: Título del mural (2–80 caracteres), **clave privada elegida por el usuario** (`ownerPassword`, 4–64 caracteres sensibles a mayúsculas/minúsculas) y selector de tema visual (`gold-night`, `midnight-blue`, `warm-spark`, `minimal-white`). La fecha de apertura se fija automáticamente al `31 de diciembre a medianoche` (`DEFAULT_UNLOCK_MS`).
+   - Al crear: genera un slug corto aleatorio de 4 caracteres sin ambiguos (`SLUG_ALPHABET`, excluyendo `RESERVED_SLUGS`) y muestra:
+     - **Enlace público corto** (`/{slug}`) + botones **«Copiar enlace»**, **«Compartir por WhatsApp»** y **«Guardar enlace en mi WhatsApp»**, con advertencia destacada para guardar el link.
+   - Bloque de cierre firmado por **José Herrera** con botón **«Invítame un café»** (`/cafe`).
 
-2. **`/m/[slug]` — Vista Pública del Mural:**
-   - Muestra el título, tema, cuenta regresiva hasta `unlock_at`, contador de tarjetas recibidas y **Muro Infinito** interactivo (movimiento fluido, arrastre/paneo infinito, zoom y alternativa de vista en cuadrícula accesible).
-   - Formulario para dejar una tarjeta nueva:
-     - Nombre/firma (opcional; si queda vacío, se muestra como "Anónimo").
+2. **`/[slug]` (con redirección legado desde `/m/[slug]`) — Vista Pública del Mural:**
+   - Muestra el título, tema, cuenta regresiva hasta `unlock_at`, contador de tarjetas recibidas y **Muro Infinito** interactivo (movimiento fluido a 60 fps, arrastre/paneo infinito, zoom y alternativa de vista en cuadrícula accesible).
+   - Botón inline **«Este es mi mural»** que abre un modal de acceso con la clave privada (mantenida solo en memoria) para leer mensajes antes de medianoche y moderar visibilidad inline.
+   - Formulario para dejar una tarjeta nueva (`LeaveCardModal`):
+     - Firma (`placeholder="Para que sepa de quién es la tarjeta"`, si queda vacío se guarda como `"Anónimo"`).
      - Mensaje (máximo 400 caracteres, contador visible).
      - Estilo visual de la tarjeta (6 diseños festivos de Fin de Año).
-     - Campo *honeypot* oculto para frenar bots.
-   - Si ya pasó `unlock_at`, permite ver las tarjetas públicas (`is_hidden = 0`) y descargarlas como imagen. Antes de `unlock_at`, solo muestra sobres/tarjetas cerradas con contador y la firma (sin el texto del mensaje).
-   - Enlace discreto y festivo: *«Hecho por José Herrera · Invítame un café»* -> `/cafe`.
+     - Campo *honeypot* oculto (`website`) para frenar bots.
+   - `CardModal` y `OwnerPortalClient` permiten exportar **«Compartir en Estado de WhatsApp»** (imagen `1080×1920`, formato 9:16) y **«Descargar PNG»** (`1080×1350`).
+   - Antes de `unlock_at` y sin acceso de propietario, solo muestra sobres cerrados con contador y firma (sin el texto del mensaje).
 
-3. **`/abrir` — Acceso de Propietario:**
-   - Formulario para introducir `slug` + `código privado`.
-   - Si el código coincide: desbloquea la vista de gestión del mural (leer todas las tarjetas incluso antes de medianoche, ocultar/mostrar tarjetas inapropiadas, y descargar/compartir captura PNG de cualquier tarjeta).
+3. **`/abrir` — Acceso Alternativo de Propietario:**
+   - Formulario para introducir enlace o `slug` + clave privada del mural, con moderación (ocultar/mostrar) y exportación PNG / Estado de WhatsApp.
 
 4. **`/cafe` (alias `/apoyar`) — Apoyar a José Herrera:**
-   - Diseño limpio, cálido y festivo de Fin de Año (luces sutiles, destellos dorados, copos/partículas ligeras con soporte para `prefers-reduced-motion`).
-   - Encabezado breve agradeciendo el apoyo y firmado por **José Herrera**.
-   - **Exactamente 2 tarjetas de pago** lado a lado en escritorio y apiladas en móvil:
+   - Diseño festivo de Fin de Año con soporte `prefers-reduced-motion` y guardas contra desbordes móviles (`overflow-x-hidden`, `min-w-0`, `break-all`).
+   - **Exactamente 2 tarjetas de pago:**
      - **Opción 1 — Pago Móvil (solo Venezuela):** `0102`, `15949430`, `04141448515`, copia individual y «Copiar todo».
      - **Opción 2 — USDT Internacional (ERC-20):** `Ethereum (ERC-20)`, `0x3556f3157068ea5287244a1c13276873c29af0d3`, copia directa.
-   - Feedback visual inmediato al copiar (`¡Copiado!`) y botones para volver a crear (`/`) o abrir (`/abrir`) un muro.
+
+5. **`/admin` — Panel Superadmin (`noindex, nofollow`):**
+   - Autenticación mediante `USERSUPERADMIN` y `CLAVESUPERADMIN` con cookie `HttpOnly` (`fin2026_admin_session`) firmada con HMAC-SHA256.
+   - Estadísticas del sistema, creación/edición/eliminación de murales (slug personalizado o aleatorio, cambio de fecha de apertura/expiración, reseteo de clave privada), creación/edición/moderación/eliminación de tarjetas y purga (`expired`, `rate_limits`, o `all` con confirmación explícita `BORRAR TODO`).
 
 ### Endpoints Serverless (API)
-1. **`POST /api/boards`** — Crea el mural con `zod`, UUID, slug único, código privado y `owner_hash` (SHA-256 + `CODE_SALT`).
-2. **`GET /api/boards/[slug]`** — Devuelve metadatos y tarjetas; oculta `message` y tarjetas `is_hidden = 1` si no es propietario antes de `unlock_at`.
-3. **`POST /api/cards`** — Valida tarjeta + honeypot + rate limit diario por hash de IP e inserta en `cards`.
-4. **`PATCH /api/cards/[id]`** — Requiere `x-owner-code` válido para alternar `is_hidden`.
-5. **`POST /api/cron/cleanup`** (y `GET` para Vercel Cron, protegido con `CRON_SECRET`) — Purga muros expirados (`expires_at < now`) y registros antiguos de rate limit.
+1. **`POST /api/boards`** — Valida `{ title, theme, ownerPassword }` con `zod`, asigna slug corto de 4 caracteres y `unlockAt = DEFAULT_UNLOCK_MS`, almacena `owner_hash` (`SHA-256` + `CODE_SALT`) y devuelve `{ slug, publicUrl, unlockAt, expiresAt, title, theme }` sin exponer secretos.
+2. **`GET /api/boards/[slug]`** — Devuelve metadatos y tarjetas; omite `message` y tarjetas `is_hidden = 1` si no es propietario antes de `unlock_at`.
+3. **`POST /api/cards`** — Valida tarjeta + honeypot + rate limit diario por hash de IP (`DAILY_CARD_LIMIT = 30`) e inserta en `cards`.
+4. **`PATCH /api/cards/[id]`** — Requiere `x-owner-code` válido (verificado con `timingSafeEqual`) para alternar `is_hidden`.
+5. **`GET` / `POST /api/cron/cleanup`** — Protegido con `CRON_SECRET` (`Authorization: Bearer` o `x-cron-secret`); purga muros expirados (`expires_at < now`), tarjetas asociadas y `rate_limits` expirados.
+6. **`/api/admin/*`** — Endpoints administrativos protegidos por `requireAdmin`:
+   - `GET /api/admin/session`, `POST /api/admin/login`, `POST /api/admin/logout`
+   - `GET /api/admin/overview`
+   - `POST /api/admin/boards`, `GET / PATCH / DELETE /api/admin/boards/[id]`
+   - `POST /api/admin/cards`, `PATCH / DELETE /api/admin/cards/[id]`
+   - `POST /api/admin/purge` (`mode: 'expired' | 'rate_limits' | 'all'`)
 
-## 6. Dirección Estética y UX
-- Estética **navideña y de Fin de Año** cuidada y simple al abrir: tonos noche profunda, dorado cálido, rojo/pino sutil y destellos ligeros sin saturar la lectura.
-- **100% responsive (mobile-first):** optimizado para tráfico desde WhatsApp e Instagram Stories.
-- **Open Graph (`/m/[slug]`):** metadatos dinámicos (`og:title`, `og:description` e imagen OG generada dinámicamente).
-
-## 7. Controles de Seguridad
-- Prohibido `dangerouslySetInnerHTML`, `innerHTML` o `eval`.
+## 6. Controles de Seguridad
+- Prohibido `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML` o `eval`.
 - Consultas SQL **parametrizadas** (`args: [...]`) con `@libsql/client`.
-- Cabeceras de seguridad: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`.
-- Nunca exponer `owner_hash`, `CODE_SALT`, `CRON_SECRET` ni `TURSO_AUTH_TOKEN` al cliente.
-
-## 8. Criterios de Aceptación y Verificación
-1. `npm run build` compila sin errores de TypeScript ni lint.
-2. Flujo completo probado: crear mural -> copiar código -> enviar tarjeta -> verificar que antes de `unlock_at` no se filtra `message` en el JSON público -> abrir con código privado -> ocultar tarjeta -> comprobar que desaparece del público.
-3. En `/cafe`, verificar que `0102`, `15949430`, `04141448515` y `0x3556f3157068ea5287244a1c13276873c29af0d3` se copian con un clic y se visualizan sin desbordes en móvil.
-4. `README.md` claro con pasos exactos para Turso, variables en Vercel y despliegue.
+- Cabeceras de seguridad en `next.config.ts`: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+- Nunca exponer `owner_hash`, `ownerPassword`, `CODE_SALT`, `CRON_SECRET`, `TURSO_AUTH_TOKEN`, `USERSUPERADMIN` ni `CLAVESUPERADMIN` al cliente ni al repositorio Git.

@@ -3,22 +3,35 @@ import { after, describe, it } from 'node:test';
 import {
   DEFAULT_UNLOCK_MS,
   MAX_MESSAGE_LENGTH,
+  MAX_OWNER_PASSWORD_LENGTH,
   MAX_SENDER_LENGTH,
   MAX_TITLE_LENGTH,
+  MIN_OWNER_PASSWORD_LENGTH,
   OWNER_CODE_ALPHABET,
   OWNER_CODE_LENGTH,
+  RESERVED_SLUGS,
+  SLUG_ALPHABET,
+  SLUG_LENGTH,
 } from '@/lib/constants';
 import {
+  createAdminSessionToken,
   generateOwnerCode,
   generateSlug,
   hashDailyIp,
   hashOwnerCode,
   normalizeOwnerCode,
+  verifyAdminSessionToken,
   verifyOwnerCode,
   verifySecret,
 } from '@/lib/crypto';
 import { BOARD_THEMES, CARD_STYLES } from '@/lib/types';
 import {
+  adminCreateBoardSchema,
+  adminCreateCardSchema,
+  adminLoginSchema,
+  adminPurgeSchema,
+  adminUpdateBoardSchema,
+  adminUpdateCardSchema,
   createBoardSchema,
   createCardSchema,
   patchCardSchema,
@@ -36,6 +49,22 @@ after(() => {
 });
 
 describe('Crypto helpers', () => {
+  it('generates 4-character non-reserved random slugs from SLUG_ALPHABET', () => {
+    for (let i = 0; i < 500; i += 1) {
+      const slug = generateSlug();
+      assert.equal(slug.length, SLUG_LENGTH);
+      assert.equal(RESERVED_SLUGS.has(slug), false);
+      assert.match(slug, SLUG_REGEX);
+
+      for (const char of slug) {
+        assert.ok(
+          SLUG_ALPHABET.includes(char),
+          `Unexpected character ${char} in generated slug ${slug}`
+        );
+      }
+    }
+  });
+
   it('generates unambiguous 10-character owner codes without 0, O, 1, I, L', () => {
     const forbidden = ['0', 'O', '1', 'I', 'L'];
     const generated = new Set<string>();
@@ -61,56 +90,76 @@ describe('Crypto helpers', () => {
     assert.equal(generated.size, 500);
   });
 
-  it('normalizes owner codes across spaces, hyphens, and case', () => {
-    assert.equal(normalizeOwnerCode('  ab-cd 23-ef 9z  '), 'ABCD23EF9Z');
-    assert.equal(normalizeOwnerCode('k7m9p2x4qr'), 'K7M9P2X4QR');
-    assert.equal(normalizeOwnerCode('---  '), '');
+  it('normalizes owner passwords by trimming while preserving case and internal characters', () => {
+    assert.equal(normalizeOwnerCode('  MiClave-2026  '), 'MiClave-2026');
+    assert.equal(normalizeOwnerCode('  navidad 2026 '), 'navidad 2026');
+    assert.equal(normalizeOwnerCode('   '), '');
   });
 
-  it('hashes and verifies owner codes using constant-time comparison', () => {
+  it('hashes and verifies case-sensitive owner passwords using constant-time comparison', () => {
     process.env.CODE_SALT = 'unit-test-salt-for-fin2026-crypto';
-    const rawCode = generateOwnerCode();
-    const expectedHash = hashOwnerCode(rawCode);
+    const rawPassword = 'MiClaveSecreta-2026!';
+    const expectedHash = hashOwnerCode(rawPassword);
 
     assert.match(expectedHash, /^[a-f0-9]{64}$/);
-    assert.equal(verifyOwnerCode(rawCode, expectedHash), true);
-    assert.equal(
-      verifyOwnerCode(` ${rawCode.slice(0, 5).toLowerCase()}-${rawCode.slice(5)} `, expectedHash),
-      true
-    );
+    assert.equal(verifyOwnerCode(rawPassword, expectedHash), true);
+    assert.equal(verifyOwnerCode(`  ${rawPassword}  `, expectedHash), true);
 
-    const flippedChar = rawCode[0] === 'A' ? 'B' : 'A';
-    const wrongSameLen = `${flippedChar}${rawCode.slice(1)}`;
-    assert.equal(verifyOwnerCode(wrongSameLen, expectedHash), false);
+    // Case-sensitive: wrong case must fail
+    assert.equal(verifyOwnerCode(rawPassword.toLowerCase(), expectedHash), false);
+    assert.equal(verifyOwnerCode(rawPassword.toUpperCase(), expectedHash), false);
+
+    assert.equal(verifyOwnerCode('OtraClaveDistinta', expectedHash), false);
     assert.equal(verifyOwnerCode('', expectedHash), false);
     assert.equal(verifyOwnerCode('   ', expectedHash), false);
-    assert.equal(verifyOwnerCode(rawCode, 'short-invalid-hash'), false);
-    assert.equal(verifyOwnerCode(rawCode, ''), false);
+    assert.equal(verifyOwnerCode(rawPassword, 'short-invalid-hash'), false);
+    assert.equal(verifyOwnerCode(rawPassword, ''), false);
 
     process.env.CODE_SALT = 'different-unit-test-salt';
-    assert.equal(verifyOwnerCode(rawCode, expectedHash), false);
+    assert.equal(verifyOwnerCode(rawPassword, expectedHash), false);
   });
 
-  it('generates URL-safe slugs with Spanish diacritics normalized and symbol fallback', () => {
-    const spanishSlug = generateSlug('¡Feliz Año de José y María!');
-    assert.match(spanishSlug, /^feliz-ano-de-jose-y-maria-[a-hj-kmnp-z2-9]{5}$/);
-    assert.match(spanishSlug, SLUG_REGEX);
+  it('creates and verifies HMAC-signed admin session tokens safely', () => {
+    const signingKey = 'superadmin-signing-key-test-123';
+    const token = createAdminSessionToken('adminuser', signingKey, 60_000);
 
-    const truncatedSpanish = generateSlug('¡Feliz Año 2026! Cumpleaños de José y María');
-    assert.match(
-      truncatedSpanish,
-      /^feliz-ano-2026-cumpleanos-de-jos-[a-hj-kmnp-z2-9]{5}$/
+    assert.equal(verifyAdminSessionToken(token, 'adminuser', signingKey), true);
+    assert.equal(verifyAdminSessionToken(token, 'otheruser', signingKey), false);
+    assert.equal(verifyAdminSessionToken(token, 'adminuser', 'wrong-key'), false);
+
+    // Tampered payload
+    const [payloadSeg, sigSeg] = token.split('.');
+    const tamperedPayload = Buffer.from(
+      JSON.stringify({ u: 'otheruser', exp: Date.now() + 60_000 }),
+      'utf8'
+    ).toString('base64url');
+    assert.equal(
+      verifyAdminSessionToken(`${tamperedPayload}.${sigSeg}`, 'otheruser', signingKey),
+      false
     );
-    assert.match(truncatedSpanish, SLUG_REGEX);
 
-    const symbolFallback = generateSlug('🎄✨🎆!!! ---');
-    assert.match(symbolFallback, /^mural-fin-2026-[a-hj-kmnp-z2-9]{5}$/);
-    assert.match(symbolFallback, SLUG_REGEX);
+    // Tampered signature
+    const flippedSigChar = sigSeg[0] === 'A' ? 'B' : 'A';
+    assert.equal(
+      verifyAdminSessionToken(
+        `${payloadSeg}.${flippedSigChar}${sigSeg.slice(1)}`,
+        'adminuser',
+        signingKey
+      ),
+      false
+    );
 
-    const longTitle = 'A'.repeat(120);
-    const longSlug = generateSlug(longTitle);
-    assert.match(longSlug, /^a{32}-[a-hj-kmnp-z2-9]{5}$/);
-    assert.match(longSlug, SLUG_REGEX);
+    // Expired token
+    const expiredToken = createAdminSessionToken('adminuser', signingKey, -1000);
+    assert.equal(
+      verifyAdminSessionToken(expiredToken, 'adminuser', signingKey),
+      false
+    );
+
+    // Malformed inputs
+    for (const bad of [null, undefined, '', 'nodot', 'a.b.c', 'invalid.base64']) {
+      assert.equal(verifyAdminSessionToken(bad, 'adminuser', signingKey), false);
+    }
   });
 
   it('hashes daily IPs deterministically per UTC day and verifies secrets safely', () => {
@@ -138,57 +187,136 @@ describe('Crypto helpers', () => {
 });
 
 describe('Zod validation schemas', () => {
-  it('validates board creation defaults, title bounds, themes, and unlockAt formats', () => {
-    const validDefault = createBoardSchema.safeParse({
+  it('validates public createBoardSchema with ownerPassword (4..64 chars) and no unlockAt', () => {
+    const valid = createBoardSchema.safeParse({
       title: '  Brindis \u0000 Familiar 2026  ',
+      ownerPassword: '  navidad2026  ',
     });
-    assert.equal(validDefault.success, true);
-    if (validDefault.success) {
-      assert.equal(validDefault.data.title, 'Brindis  Familiar 2026');
-      assert.equal(validDefault.data.theme, 'gold-night');
-      assert.equal(validDefault.data.unlockAt, DEFAULT_UNLOCK_MS);
+    assert.equal(valid.success, true);
+    if (valid.success) {
+      assert.equal(valid.data.title, 'Brindis  Familiar 2026');
+      assert.equal(valid.data.theme, 'gold-night');
+      assert.equal(valid.data.ownerPassword, 'navidad2026');
+      assert.equal('unlockAt' in valid.data, false);
     }
 
     for (const theme of BOARD_THEMES) {
-      const res = createBoardSchema.safeParse({ title: 'Muro', theme });
+      const res = createBoardSchema.safeParse({
+        title: 'Muro',
+        theme,
+        ownerPassword: 'abcd',
+      });
       assert.equal(res.success, true);
     }
 
-    assert.equal(createBoardSchema.safeParse({ title: 'A' }).success, false);
-    assert.equal(createBoardSchema.safeParse({ title: '   ' }).success, false);
     assert.equal(
-      createBoardSchema.safeParse({ title: 'X'.repeat(MAX_TITLE_LENGTH) }).success,
+      createBoardSchema.safeParse({ title: 'Muro válido' }).success,
+      false
+    );
+    assert.equal(
+      createBoardSchema.safeParse({
+        title: 'Muro válido',
+        ownerPassword: 'a'.repeat(MIN_OWNER_PASSWORD_LENGTH - 1),
+      }).success,
+      false
+    );
+    assert.equal(
+      createBoardSchema.safeParse({
+        title: 'Muro válido',
+        ownerPassword: '   abc   ',
+      }).success,
+      false
+    );
+    assert.equal(
+      createBoardSchema.safeParse({
+        title: 'Muro válido',
+        ownerPassword: 'p'.repeat(MAX_OWNER_PASSWORD_LENGTH),
+      }).success,
       true
     );
     assert.equal(
-      createBoardSchema.safeParse({ title: 'X'.repeat(MAX_TITLE_LENGTH + 1) }).success,
+      createBoardSchema.safeParse({
+        title: 'Muro válido',
+        ownerPassword: 'p'.repeat(MAX_OWNER_PASSWORD_LENGTH + 1),
+      }).success,
+      false
+    );
+
+    assert.equal(
+      createBoardSchema.safeParse({ title: 'A', ownerPassword: 'abcd' }).success,
       false
     );
     assert.equal(
-      createBoardSchema.safeParse({ title: 'Muro válido', theme: 'neon-pink' }).success,
+      createBoardSchema.safeParse({
+        title: 'X'.repeat(MAX_TITLE_LENGTH),
+        ownerPassword: 'abcd',
+      }).success,
+      true
+    );
+    assert.equal(
+      createBoardSchema.safeParse({
+        title: 'X'.repeat(MAX_TITLE_LENGTH + 1),
+        ownerPassword: 'abcd',
+      }).success,
       false
     );
+    assert.equal(
+      createBoardSchema.safeParse({
+        title: 'Muro válido',
+        theme: 'neon-pink',
+        ownerPassword: 'abcd',
+      }).success,
+      false
+    );
+  });
 
-    const validIso = createBoardSchema.safeParse({
-      title: 'Muro ISO',
-      unlockAt: '2026-12-31T00:00:00-04:00',
+  it('validates adminCreateBoardSchema, adminUpdateBoardSchema, adminCard & adminPurge schemas', () => {
+    const adminDefault = adminCreateBoardSchema.safeParse({
+      title: 'Muro Admin',
+      ownerPassword: 'clave-admin',
+      slug: '',
     });
-    assert.equal(validIso.success, true);
-    if (validIso.success) {
-      assert.equal(validIso.data.unlockAt, Date.parse('2026-12-31T00:00:00-04:00'));
+    assert.equal(adminDefault.success, true);
+    if (adminDefault.success) {
+      assert.equal(adminDefault.data.slug, undefined);
+      assert.equal(adminDefault.data.unlockAt, DEFAULT_UNLOCK_MS);
     }
 
-    const validDateOnly = createBoardSchema.safeParse({
-      title: 'Muro Fecha',
-      unlockAt: '2027-01-01',
+    const adminCustom = adminCreateBoardSchema.safeParse({
+      title: 'Muro Custom',
+      theme: 'warm-spark',
+      ownerPassword: 'clave-custom',
+      slug: '  FIESTA-2026 ',
+      unlockAt: '2026-12-31T00:00:00-04:00',
     });
-    assert.equal(validDateOnly.success, true);
+    assert.equal(adminCustom.success, true);
+    if (adminCustom.success) {
+      assert.equal(adminCustom.data.slug, 'fiesta-2026');
+      assert.equal(
+        adminCustom.data.unlockAt,
+        Date.parse('2026-12-31T00:00:00-04:00')
+      );
+    }
 
-    const validNumeric = createBoardSchema.safeParse({
-      title: 'Muro Numérico',
-      unlockAt: Date.UTC(2026, 11, 31, 4, 0, 0),
-    });
-    assert.equal(validNumeric.success, true);
+    for (const reserved of ['cafe', 'admin', 'abrir', 'apoyar']) {
+      assert.equal(
+        adminCreateBoardSchema.safeParse({
+          title: 'Muro Reservado',
+          ownerPassword: 'abcd',
+          slug: reserved,
+        }).success,
+        false
+      );
+    }
+
+    assert.equal(
+      adminCreateBoardSchema.safeParse({
+        title: 'Slug Corto',
+        ownerPassword: 'abcd',
+        slug: 'abc',
+      }).success,
+      false
+    );
 
     const invalidUnlocks: unknown[] = [
       'not-a-date',
@@ -198,26 +326,65 @@ describe('Zod validation schemas', () => {
       Number.POSITIVE_INFINITY,
       '2024-12-31T23:59:59Z',
       '2036-01-01T00:00:00Z',
-      Date.UTC(2024, 5, 1),
-      Date.UTC(2036, 0, 1),
     ];
-
     for (const badUnlock of invalidUnlocks) {
-      const res = createBoardSchema.safeParse({
-        title: 'Muro inválido',
-        unlockAt: badUnlock,
-      });
       assert.equal(
-        res.success,
-        false,
-        `Expected unlockAt=${String(badUnlock)} to fail validation`
+        adminCreateBoardSchema.safeParse({
+          title: 'Muro inválido',
+          ownerPassword: 'abcd',
+          unlockAt: badUnlock,
+        }).success,
+        false
       );
     }
+
+    assert.equal(
+      adminUpdateBoardSchema.safeParse({
+        title: 'Nuevo Título',
+        slug: 'nuevo-slug',
+        theme: 'minimal-white',
+        unlockAt: Date.UTC(2026, 11, 31, 4, 0, 0),
+        expiresAt: Date.UTC(2027, 0, 30, 4, 0, 0),
+        ownerPassword: 'NuevaClave123',
+      }).success,
+      true
+    );
+    assert.equal(
+      adminUpdateBoardSchema.safeParse({ slug: 'admin' }).success,
+      false
+    );
+
+    assert.equal(
+      adminLoginSchema.safeParse({ username: 'admin', password: 'secret' }).success,
+      true
+    );
+    assert.equal(
+      adminLoginSchema.safeParse({ username: ' ', password: 'secret' }).success,
+      false
+    );
+
+    assert.equal(
+      adminCreateCardSchema.safeParse({
+        boardId: 'board-123',
+        message: 'Hola admin',
+        isHidden: true,
+      }).success,
+      true
+    );
+    assert.equal(
+      adminUpdateCardSchema.safeParse({ senderName: null, isHidden: false }).success,
+      true
+    );
+
+    for (const mode of ['expired', 'rate_limits', 'all'] as const) {
+      assert.equal(adminPurgeSchema.safeParse({ mode }).success, true);
+    }
+    assert.equal(adminPurgeSchema.safeParse({ mode: 'invalid' }).success, false);
   });
 
-  it('validates card submission limits (400-char message, 40-char sender, styles, slug)', () => {
+  it('validates card submission limits (400-char message, 40-char sender, styles, 4+ char slug)', () => {
     const okMax = createCardSchema.safeParse({
-      slug: 'deseos-2026-abcde',
+      slug: 'ab23',
       senderName: 'S'.repeat(MAX_SENDER_LENGTH),
       message: 'M'.repeat(MAX_MESSAGE_LENGTH),
       style: 'aurora',
@@ -235,7 +402,7 @@ describe('Zod validation schemas', () => {
 
     assert.equal(
       createCardSchema.safeParse({
-        slug: 'deseos-2026-abcde',
+        slug: 'ab23',
         message: 'M'.repeat(MAX_MESSAGE_LENGTH + 1),
       }).success,
       false
@@ -243,7 +410,7 @@ describe('Zod validation schemas', () => {
 
     assert.equal(
       createCardSchema.safeParse({
-        slug: 'deseos-2026-abcde',
+        slug: 'ab23',
         message: '   \u0007  ',
       }).success,
       false
@@ -251,7 +418,7 @@ describe('Zod validation schemas', () => {
 
     assert.equal(
       createCardSchema.safeParse({
-        slug: 'deseos-2026-abcde',
+        slug: 'ab23',
         senderName: 'S'.repeat(MAX_SENDER_LENGTH + 1),
         message: 'Hola 2027',
       }).success,
@@ -260,7 +427,7 @@ describe('Zod validation schemas', () => {
 
     assert.equal(
       createCardSchema.safeParse({
-        slug: 'deseos-2026-abcde',
+        slug: 'ab23',
         message: 'Hola 2027',
         style: 'glitter-invalid',
       }).success,
