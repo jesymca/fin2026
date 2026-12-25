@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { BoardValidationError, createBoard } from '@/lib/boards';
+import { DEFAULT_UNLOCK_MS } from '@/lib/constants';
 import { getAppBaseUrl } from '@/lib/env';
 import { checkBoardRateLimit, extractClientIp } from '@/lib/rate-limit';
 import { createBoardSchema, getFirstZodError } from '@/lib/validation';
@@ -40,7 +41,15 @@ export async function POST(request: NextRequest) {
     }
 
     const baseUrl = getAppBaseUrl(request.url);
-    const board = await createBoard(parsed.data, baseUrl);
+    const board = await createBoard(
+      {
+        title: parsed.data.title,
+        theme: parsed.data.theme,
+        ownerPassword: parsed.data.ownerPassword,
+        unlockAt: DEFAULT_UNLOCK_MS,
+      },
+      baseUrl
+    );
 
     return NextResponse.json(board, {
       status: 201,

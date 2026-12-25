@@ -59,6 +59,16 @@ export function getCronSecret(): string | undefined {
   return secret ? secret : undefined;
 }
 
+export function getSuperAdminUser(): string | undefined {
+  const user = process.env.USERSUPERADMIN?.trim();
+  return user ? user : undefined;
+}
+
+export function getSuperAdminPassword(): string | undefined {
+  const password = process.env.CLAVESUPERADMIN?.trim();
+  return password ? password : undefined;
+}
+
 export function getAppBaseUrl(requestUrl?: string): string {
   const configured = process.env.APP_BASE_URL?.trim();
   if (configured) {

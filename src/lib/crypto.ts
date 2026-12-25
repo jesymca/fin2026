@@ -1,14 +1,17 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
-import { OWNER_CODE_ALPHABET, OWNER_CODE_LENGTH } from './constants';
+import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
+import {
+  OWNER_CODE_ALPHABET,
+  OWNER_CODE_LENGTH,
+  RESERVED_SLUGS,
+  SLUG_ALPHABET,
+  SLUG_LENGTH,
+} from './constants';
 import { getCodeSalt } from './env';
 
-const SLUG_SUFFIX_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
-const SLUG_SUFFIX_LENGTH = 5;
-const SLUG_BASE_MAX_LENGTH = 32;
-const SLUG_FALLBACK_BASE = 'mural-fin-2026';
+const DEFAULT_ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function normalizeOwnerCode(code: string): string {
-  return code.trim().replace(/[\s-]+/g, '').toUpperCase();
+  return code.trim();
 }
 
 export function generateOwnerCode(): string {
@@ -52,25 +55,19 @@ export function verifyOwnerCode(
   return timingSafeEqual(candidateBuf, expectedBuf);
 }
 
-export function generateSlug(title: string): string {
-  const normalizedBase = title
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, SLUG_BASE_MAX_LENGTH)
-    .replace(/-+$/g, '');
-
-  const base = normalizedBase.length > 0 ? normalizedBase : SLUG_FALLBACK_BASE;
-
-  let suffix = '';
-  for (let i = 0; i < SLUG_SUFFIX_LENGTH; i += 1) {
-    const index = randomInt(0, SLUG_SUFFIX_ALPHABET.length);
-    suffix += SLUG_SUFFIX_ALPHABET[index];
+export function generateSlug(): string {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    let slug = '';
+    for (let i = 0; i < SLUG_LENGTH; i += 1) {
+      const index = randomInt(0, SLUG_ALPHABET.length);
+      slug += SLUG_ALPHABET[index];
+    }
+    if (!RESERVED_SLUGS.has(slug)) {
+      return slug;
+    }
   }
 
-  return `${base}-${suffix}`;
+  throw new Error('No se pudo generar un slug no reservado.');
 }
 
 export function hashDailyIp(ip: string, now: number = Date.now()): string {
@@ -98,4 +95,77 @@ export function verifySecret(
   }
 
   return timingSafeEqual(candidateBuf, expectedBuf);
+}
+
+export function createAdminSessionToken(
+  username: string,
+  secretKey: string,
+  ttlMs: number = DEFAULT_ADMIN_SESSION_TTL_MS
+): string {
+  const payload = {
+    u: username,
+    exp: Date.now() + ttlMs,
+  };
+  const payloadSegment = Buffer.from(JSON.stringify(payload), 'utf8').toString(
+    'base64url'
+  );
+  const signatureSegment = createHmac('sha256', secretKey)
+    .update(payloadSegment, 'utf8')
+    .digest('base64url');
+
+  return `${payloadSegment}.${signatureSegment}`;
+}
+
+export function verifyAdminSessionToken(
+  token: string | null | undefined,
+  expectedUser: string,
+  secretKey: string
+): boolean {
+  if (!token || !expectedUser || !secretKey) {
+    return false;
+  }
+
+  const parts = token.split('.');
+  if (parts.length !== 2) {
+    return false;
+  }
+
+  const [payloadSegment, signatureSegment] = parts;
+  if (!payloadSegment || !signatureSegment) {
+    return false;
+  }
+
+  const expectedSignature = createHmac('sha256', secretKey)
+    .update(payloadSegment, 'utf8')
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signatureSegment, 'utf8');
+  const expectedSigBuf = Buffer.from(expectedSignature, 'utf8');
+  if (sigBuf.length !== expectedSigBuf.length) {
+    return false;
+  }
+
+  if (!timingSafeEqual(sigBuf, expectedSigBuf)) {
+    return false;
+  }
+
+  try {
+    const decoded = Buffer.from(payloadSegment, 'base64url').toString('utf8');
+    const parsed = JSON.parse(decoded) as { u?: unknown; exp?: unknown };
+    if (
+      typeof parsed.u !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      !Number.isFinite(parsed.exp)
+    ) {
+      return false;
+    }
+
+    if (parsed.exp <= Date.now()) {
+      return false;
+    }
+
+    return verifySecret(parsed.u, expectedUser);
+  } catch {
+    return false;
+  }
 }

@@ -7,7 +7,33 @@ export const BOARD_RETENTION_MS = BOARD_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 export const MAX_MESSAGE_LENGTH = 400;
 export const MAX_SENDER_LENGTH = 40;
 export const MAX_TITLE_LENGTH = 80;
+export const MIN_OWNER_PASSWORD_LENGTH = 4;
+export const MAX_OWNER_PASSWORD_LENGTH = 64;
 export const ANONYMOUS_SENDER_LABEL = 'Anónimo';
+
+// 4-char short random slug alphabet (sin caracteres ambiguos 0/o/1/i/l)
+export const SLUG_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const SLUG_LENGTH = 4;
+
+export const RESERVED_SLUGS = new Set([
+  'abrir',
+  'admin',
+  'cafe',
+  'apoyar',
+  'api',
+  'm',
+  'auth',
+  'login',
+  'logout',
+  'next',
+  'static',
+  'public',
+  'assets',
+  'robots',
+  'sitemap',
+  'favicon',
+  'manifest',
+]);
 
 export const OWNER_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const OWNER_CODE_LENGTH = 10;
