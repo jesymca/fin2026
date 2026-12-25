@@ -349,7 +349,8 @@ export async function getBoardDetail(
 
   let cards: BoardCardItem[];
 
-  if (isOwner) {
+  if (isOwner && isUnlocked) {
+    // Solo el propietario, a partir del 31 de diciembre (unlock_at), puede leer los mensajes.
     const cardsResult = await db.execute({
       sql: `SELECT id, sender_name, message, style, is_hidden, created_at
             FROM cards
@@ -366,11 +367,12 @@ export async function getBoardDetail(
       message: String(row.message),
       isHidden: Number(row.is_hidden) === 1,
     }));
-  } else if (isUnlocked) {
+  } else if (isOwner) {
+    // Antes del 31 de diciembre, incluso para el propietario, los mensajes permanecen sellados.
     const cardsResult = await db.execute({
-      sql: `SELECT id, sender_name, message, style, created_at
+      sql: `SELECT id, sender_name, style, is_hidden, created_at
             FROM cards
-            WHERE board_id = ? AND is_hidden = 0
+            WHERE board_id = ?
             ORDER BY created_at DESC`,
       args: [boardId],
     });
@@ -380,10 +382,10 @@ export async function getBoardDetail(
       senderName: normalizeSenderLabel(row.sender_name),
       style: normalizeCardStyle(row.style),
       createdAt: Number(row.created_at),
-      message: String(row.message),
+      isHidden: Number(row.is_hidden) === 1,
     }));
   } else {
-    // Antes de unlock_at y sin clave de propietario, nunca consultamos ni exponemos message.
+    // Visitantes externos nunca reciben el texto de message (ni antes ni después del 31/12).
     const cardsResult = await db.execute({
       sql: `SELECT id, sender_name, style, created_at
             FROM cards

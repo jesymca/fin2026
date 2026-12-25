@@ -32,20 +32,20 @@ export async function generateMetadata({
       : `${board.cardCount} tarjetas recibidas`;
 
   const description = board.isUnlocked
-    ? `${cardsLabel}. Entra para leer los mensajes de Fin de Año y compartirlos en tus Estados de WhatsApp.`
-    : `${cardsLabel}. Deja tu tarjeta sellada antes de la medianoche del 31 de diciembre.`;
+    ? `${cardsLabel}. Déjale un mensaje de Fin de Año a ${board.title}. Las tarjetas son privadas solo para su propietario.`
+    : `${cardsLabel}. Déjale un mensaje de Fin de Año a ${board.title}. Solo podrá leerlos el 31 de diciembre a medianoche.`;
 
   return {
-    title: board.title,
+    title: `Déjale un mensaje a ${board.title}`,
     description,
     openGraph: {
-      title: `${board.title} · Tarjetas de Fin de Año`,
+      title: `Déjale un mensaje de Fin de Año a ${board.title}`,
       description,
       type: 'website',
     },
     twitter: {
       card: 'summary_large_image',
-      title: `${board.title} · Tarjetas de Fin de Año`,
+      title: `Déjale un mensaje de Fin de Año a ${board.title}`,
       description,
     },
   };

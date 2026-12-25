@@ -6,6 +6,7 @@ import { Calendar, Clock, Sparkles, Unlock } from 'lucide-react';
 interface CountdownClockProps {
   unlockAt: number;
   isUnlocked?: boolean;
+  isOwner?: boolean;
   isLight?: boolean;
   onUnlocked?: () => void;
 }
@@ -42,6 +43,7 @@ function padTwo(value: number): string {
 export function CountdownClock({
   unlockAt,
   isUnlocked = false,
+  isOwner = false,
   isLight = false,
   onUnlocked,
 }: CountdownClockProps) {
@@ -83,7 +85,11 @@ export function CountdownClock({
         }`}
       >
         <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>¡Cápsula abierta! Feliz Fin de Año</span>
+        <span>
+          {isOwner
+            ? '¡Cápsula abierta solo para ti! Feliz Fin de Año'
+            : '¡Llegó el 31 de diciembre! Solo el propietario puede abrir los mensajes'}
+        </span>
         <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
       </div>
     );

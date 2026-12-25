@@ -398,7 +398,7 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
     assert.equal(cardCreate2.card.senderName, ANONYMOUS_SENDER_LABEL);
     assert.equal(cardCreate2.card.isHidden, true);
 
-    // GET /api/admin/boards/[id]
+    // GET /api/admin/boards/[id] — superadmin reads full messages even before Dec 31 unlock_at
     const detailRes = await adminGetBoardHandler(
       new NextRequest(
         `http://localhost:3000/api/admin/boards/${vipSummary.id}`,
@@ -408,9 +408,13 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
     );
     assert.equal(detailRes.status, 200);
     const boardDetail = (await detailRes.json()) as AdminBoardDetail;
+    assert.equal(boardDetail.isUnlocked, false);
     assert.equal(boardDetail.totalCards, 2);
     assert.equal(boardDetail.hiddenCards, 1);
     assert.equal(boardDetail.cards.length, 2);
+    const adminMessages = new Set(boardDetail.cards.map((c) => c.message));
+    assert.equal(adminMessages.has('Mensaje inicial desde admin'), true);
+    assert.equal(adminMessages.has('Tarjeta oculta de prueba'), true);
 
     // PATCH /api/admin/boards/[id] (title, slug, theme, unlockAt in past, reset ownerPassword)
     const pastUnlock = Date.now() - 60_000;
@@ -438,7 +442,7 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
     assert.equal(patchedBoard.unlockAt, pastUnlock);
     assert.equal(patchedBoard.isUnlocked, true);
 
-    // Old password rejected, new password unlocks public API
+    // Old password rejected (no messages exposed), new password unlocks owner messages
     const oldPassPublicRes = await getPublicBoardHandler(
       new NextRequest('http://localhost:3000/api/boards/vip-editado', {
         headers: { 'x-owner-code': 'ClaveInicial2026' },
@@ -450,6 +454,7 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
     assert.equal(oldPassData.isOwner, false);
     assert.equal(oldPassData.isUnlocked, true);
     assert.equal(oldPassData.cardCount, 1); // hidden card excluded
+    assert.equal('message' in oldPassData.cards[0], false);
 
     const newPassPublicRes = await getPublicBoardHandler(
       new NextRequest('http://localhost:3000/api/boards/vip-editado', {
@@ -461,6 +466,7 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
     const newPassData = (await newPassPublicRes.json()) as BoardDetailResponse;
     assert.equal(newPassData.isOwner, true);
     assert.equal(newPassData.cardCount, 2);
+    assert.ok(newPassData.cards.every((c) => typeof c.message === 'string' && c.message.length > 0));
 
     // PATCH /api/admin/cards/[id]
     const patchCardRes = await adminPatchCardHandler(

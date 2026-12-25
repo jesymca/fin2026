@@ -12,6 +12,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Share2,
   ShieldAlert,
@@ -24,7 +25,11 @@ import {
   CARD_STYLE_META,
   THEME_META,
 } from '@/lib/constants';
-import { renderCardToPngBlob } from '@/lib/card-export';
+import { CANONICAL_APP_URL, renderCardToPngBlob } from '@/lib/card-export';
+import {
+  shareOrDownloadImageBlob,
+  triggerBlobDownload,
+} from '@/lib/share-image';
 import {
   extractSlugFromInput,
   getDeviceBoardsRawSnapshot,
@@ -64,17 +69,6 @@ function formatDate(timestamp: number): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(timestamp));
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function OpenMyBoardModal({
@@ -287,14 +281,14 @@ export function OpenMyBoardModal({
     }
   }
 
-  async function handleDownloadPng(card: BoardCardItem, shareUrl: string) {
-    if (!board) return;
+  async function handleDownloadPng(card: BoardCardItem) {
+    if (!board || !board.isUnlocked || !card.message) return;
     setActionError(null);
     setExportingIds((prev) => ({ ...prev, [card.id]: true }));
     try {
       const blob = await renderCardToPngBlob(card, board.title, {
         format: 'card',
-        shareUrl,
+        shareUrl: CANONICAL_APP_URL,
       });
       triggerBlobDownload(blob, `tarjeta-${board.slug}-${card.id.slice(0, 8)}.png`);
     } catch {
@@ -304,11 +298,8 @@ export function OpenMyBoardModal({
     }
   }
 
-  async function handleShareWhatsAppStatus(
-    card: BoardCardItem,
-    shareUrl: string
-  ) {
-    if (!board) return;
+  async function handleShareWhatsAppStatus(card: BoardCardItem) {
+    if (!board || !board.isUnlocked || !card.message) return;
     setActionError(null);
     setStatusNoticeCard(null);
     setSharingStatusIds((prev) => ({ ...prev, [card.id]: true }));
@@ -316,31 +307,17 @@ export function OpenMyBoardModal({
     try {
       const blob = await renderCardToPngBlob(card, board.title, {
         format: 'status',
-        shareUrl,
+        shareUrl: CANONICAL_APP_URL,
       });
       const filename = `estado-${board.slug}-${card.id.slice(0, 8)}.png`;
-      const file = new File([blob], filename, { type: 'image/png' });
-
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: `Tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`,
-          text: `${board.title} · Tarjeta de Fin de Año`,
-        });
-        return;
+      const outcome = await shareOrDownloadImageBlob(blob, filename, {
+        title: `Tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`,
+        text: `${board.title} · Tarjeta de Fin de Año · ${CANONICAL_APP_URL}`,
+      });
+      if (outcome === 'downloaded') {
+        setStatusNoticeCard(card);
       }
-
-      triggerBlobDownload(blob, filename);
-      setStatusNoticeCard(card);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        return;
-      }
+    } catch {
       setActionError(
         'No se pudo compartir directamente; prueba con Descargar PNG.'
       );
@@ -740,6 +717,8 @@ export function OpenMyBoardModal({
                       <CountdownClock
                         unlockAt={board.unlockAt}
                         isUnlocked={board.isUnlocked}
+                        isOwner
+                        onUnlocked={() => void handleRefresh()}
                       />
                     </div>
                   </div>
@@ -812,7 +791,7 @@ export function OpenMyBoardModal({
                     </span>
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(
-                        `✨ Tarjeta de Fin de Año de ${statusNoticeCard.senderName || ANONYMOUS_SENDER_LABEL}:\n"${statusNoticeCard.message ?? ''}"\n\n${shareUrl}`
+                        `✨ Tarjeta de Fin de Año de ${statusNoticeCard.senderName || ANONYMOUS_SENDER_LABEL}:\n"${statusNoticeCard.message ?? ''}"\n\n${CANONICAL_APP_URL}`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -830,6 +809,22 @@ export function OpenMyBoardModal({
                     className="mt-3 rounded-xl border border-rose-400/40 bg-rose-950/50 px-3.5 py-2.5 text-xs text-rose-100"
                   >
                     {actionError}
+                  </div>
+                ) : null}
+
+                {!board.isUnlocked ? (
+                  <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-amber-300/35 bg-amber-950/35 px-3.5 py-3 text-xs leading-relaxed text-amber-100">
+                    <Lock
+                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+                      aria-hidden="true"
+                    />
+                    <p>
+                      <strong className="font-semibold text-amber-200">
+                        Sellado hasta el 31 de diciembre a las 00:00:
+                      </strong>{' '}
+                      los mensajes se revelarán únicamente para ti al llegar la
+                      medianoche. Nadie más podrá leerlos.
+                    </p>
                   </div>
                 ) : null}
 
@@ -852,6 +847,8 @@ export function OpenMyBoardModal({
                         const isSharingStatus = Boolean(
                           sharingStatusIds[card.id]
                         );
+                        const canReadCard =
+                          board.isUnlocked && Boolean(card.message);
 
                         return (
                           <article
@@ -879,9 +876,21 @@ export function OpenMyBoardModal({
                                   </span>
                                 )}
                               </div>
-                              <p className="font-display mt-3 text-sm leading-relaxed whitespace-pre-wrap break-words sm:text-base">
-                                {card.message ?? ''}
-                              </p>
+                              {canReadCard ? (
+                                <p className="font-display mt-3 text-sm leading-relaxed whitespace-pre-wrap break-words sm:text-base">
+                                  {card.message}
+                                </p>
+                              ) : (
+                                <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-current/20 bg-black/20 px-3 py-3">
+                                  <Lock
+                                    className="h-3.5 w-3.5 shrink-0 opacity-85"
+                                    aria-hidden="true"
+                                  />
+                                  <p className="text-xs leading-relaxed opacity-85">
+                                    Mensaje sellado hasta el 31 de diciembre a las 00:00.
+                                  </p>
+                                </div>
+                              )}
                             </div>
 
                             <div className="mt-4 border-t border-current/15 pt-3">
@@ -894,53 +903,57 @@ export function OpenMyBoardModal({
                                 </span>
                               </div>
                               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleShareWhatsAppStatus(card, shareUrl)
-                                  }
-                                  disabled={isSharingStatus}
-                                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-                                >
-                                  {isSharingStatus ? (
-                                    <Loader2
-                                      className="h-3 w-3 animate-spin"
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <Share2
-                                      className="h-3 w-3"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span>Estado</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleDownloadPng(card, shareUrl)
-                                  }
-                                  disabled={isExporting}
-                                  className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
-                                >
-                                  {isExporting ? (
-                                    <Loader2
-                                      className="h-3 w-3 animate-spin"
-                                      aria-hidden="true"
-                                    />
-                                  ) : (
-                                    <Download
-                                      className="h-3 w-3"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  <span>PNG</span>
-                                </button>
+                                {canReadCard ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleShareWhatsAppStatus(card)
+                                      }
+                                      disabled={isSharingStatus}
+                                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-500 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                                    >
+                                      {isSharingStatus ? (
+                                        <Loader2
+                                          className="h-3 w-3 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <Share2
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                      <span>Estado</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDownloadPng(card)}
+                                      disabled={isExporting}
+                                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50"
+                                    >
+                                      {isExporting ? (
+                                        <Loader2
+                                          className="h-3 w-3 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      ) : (
+                                        <Download
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                      )}
+                                      <span>PNG</span>
+                                    </button>
+                                  </>
+                                ) : null}
                                 <button
                                   type="button"
                                   onClick={() => handleToggleVisibility(card)}
                                   disabled={isToggling}
-                                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-current/25 bg-black/20 px-2.5 py-1.5 text-[11px] font-semibold transition hover:bg-black/35 disabled:opacity-50"
+                                  className={`inline-flex items-center justify-center gap-1 rounded-xl border border-current/25 bg-black/20 px-2.5 py-1.5 text-[11px] font-semibold transition hover:bg-black/35 disabled:opacity-50 ${
+                                    canReadCard ? '' : 'w-full'
+                                  }`}
                                 >
                                   {isToggling ? (
                                     <Loader2
@@ -959,7 +972,7 @@ export function OpenMyBoardModal({
                                     />
                                   )}
                                   <span>
-                                    {card.isHidden ? 'Mostrar' : 'Ocultar'}
+                                    {card.isHidden ? 'Mostrar sobre' : 'Ocultar sobre'}
                                   </span>
                                 </button>
                               </div>

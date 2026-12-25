@@ -39,20 +39,20 @@ export const metadata: Metadata = {
     template: '%s · Tarjetas de Fin de Año',
   },
   description:
-    'Crea un muro festivo con movimiento infinito para recibir mensajes de Fin de Año y desbloquearlos juntos en la medianoche del 31 de diciembre. Hecho por José Herrera.',
+    'Crea tu muro festivo con movimiento infinito para recibir mensajes privados de Fin de Año y abrirlos el 31 de diciembre a medianoche. Hecho por José Herrera.',
   openGraph: {
     type: 'website',
     locale: 'es_VE',
     siteName: 'Tarjetas de Fin de Año',
-    title: 'Tarjetas de Fin de Año · Cápsula Infinita 2026 — 2027',
+    title: 'Crea tu Muro de Mensajes de Fin de Año · 2026 — 2027',
     description:
-      'Crea una cápsula de deseos navideños y de Año Nuevo en segundos, sin registro ni contraseñas.',
+      'Recibe tarjetas privadas de tus amigos y familia para abrir el 31 de diciembre a medianoche y compartirlas en tus Estados de WhatsApp.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Tarjetas de Fin de Año · Cápsula Infinita 2026 — 2027',
+    title: 'Crea tu Muro de Mensajes de Fin de Año · 2026 — 2027',
     description:
-      'Muro festivo con movimiento infinito para guardar deseos de Fin de Año hasta medianoche.',
+      'Recibe tarjetas privadas de tus amigos y familia para abrir el 31 de diciembre a medianoche.',
   },
 };
 

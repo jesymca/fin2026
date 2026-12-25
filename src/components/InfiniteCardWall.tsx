@@ -153,7 +153,7 @@ export function InfiniteCardWall({
   const prefersReducedMotion = usePrefersReducedMotion();
   const themeMeta = THEME_META[theme] ?? THEME_META['gold-night'];
   const isLight = themeMeta.isLight;
-  const canRevealContent = isUnlocked || isOwner;
+  const canRevealContent = isUnlocked && isOwner;
 
   const layouts = useMemo(() => computeConstellationLayout(cards), [cards]);
 
@@ -437,7 +437,13 @@ export function InfiniteCardWall({
                 className={`h-2 w-2 rounded-full ${meta.accentDot}`}
                 aria-hidden="true"
               />
-              <span>Tarjeta sellada</span>
+              <span>
+                {isOwner && card.isHidden
+                  ? 'Oculta'
+                  : isUnlocked
+                    ? 'Mensaje privado'
+                    : 'Tarjeta sellada'}
+              </span>
             </span>
 
             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-amber-300/45 bg-rose-700/85 text-amber-100 shadow-sm">
@@ -447,7 +453,9 @@ export function InfiniteCardWall({
 
           <div className="relative mt-4">
             <p className="text-[11px] tracking-wide uppercase opacity-70">
-              Para abrir en Fin de Año
+              {isUnlocked
+                ? 'Solo visible para el propietario'
+                : 'Se abre el 31 de diciembre'}
             </p>
             <p className="font-display mt-0.5 truncate text-base font-semibold">
               De: {senderLabel}

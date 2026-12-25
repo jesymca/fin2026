@@ -10,6 +10,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
+  Lock,
   RefreshCw,
   Share2,
   ShieldAlert,
@@ -21,7 +22,11 @@ import {
   CARD_STYLE_META,
   THEME_META,
 } from '@/lib/constants';
-import { renderCardToPngBlob } from '@/lib/card-export';
+import { CANONICAL_APP_URL, renderCardToPngBlob } from '@/lib/card-export';
+import {
+  shareOrDownloadImageBlob,
+  triggerBlobDownload,
+} from '@/lib/share-image';
 import {
   extractSlugFromInput,
   getDeviceBoardsRawSnapshot,
@@ -58,17 +63,6 @@ function formatDate(timestamp: number): string {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date(timestamp));
-}
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) {
@@ -223,14 +217,14 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     }
   }
 
-  async function handleDownloadPng(card: BoardCardItem, shareUrl: string) {
-    if (!board) return;
+  async function handleDownloadPng(card: BoardCardItem) {
+    if (!board || !board.isUnlocked || !card.message) return;
     setActionError(null);
     setExportingIds((prev) => ({ ...prev, [card.id]: true }));
     try {
       const blob = await renderCardToPngBlob(card, board.title, {
         format: 'card',
-        shareUrl,
+        shareUrl: CANONICAL_APP_URL,
       });
       triggerBlobDownload(blob, `tarjeta-${board.slug}-${card.id.slice(0, 8)}.png`);
     } catch {
@@ -240,11 +234,8 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     }
   }
 
-  async function handleShareWhatsAppStatus(
-    card: BoardCardItem,
-    shareUrl: string
-  ) {
-    if (!board) return;
+  async function handleShareWhatsAppStatus(card: BoardCardItem) {
+    if (!board || !board.isUnlocked || !card.message) return;
     setActionError(null);
     setStatusNoticeCard(null);
     setSharingStatusIds((prev) => ({ ...prev, [card.id]: true }));
@@ -252,31 +243,17 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     try {
       const blob = await renderCardToPngBlob(card, board.title, {
         format: 'status',
-        shareUrl,
+        shareUrl: CANONICAL_APP_URL,
       });
       const filename = `estado-${board.slug}-${card.id.slice(0, 8)}.png`;
-      const file = new File([blob], filename, { type: 'image/png' });
-
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          files: [file],
-          title: `Tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`,
-          text: `${board.title} · Tarjeta de Fin de Año`,
-        });
-        return;
+      const outcome = await shareOrDownloadImageBlob(blob, filename, {
+        title: `Tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`,
+        text: `${board.title} · Tarjeta de Fin de Año · ${CANONICAL_APP_URL}`,
+      });
+      if (outcome === 'downloaded') {
+        setStatusNoticeCard(card);
       }
-
-      triggerBlobDownload(blob, filename);
-      setStatusNoticeCard(card);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') {
-        return;
-      }
+    } catch {
       setActionError(
         'No se pudo compartir directamente; prueba con Descargar PNG.'
       );
@@ -321,7 +298,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                 Abrir mi mural
               </h1>
               <p className="text-xs text-amber-100/75 sm:text-sm">
-                Lee tus tarjetas antes de medianoche, modera o compártelas en tus Estados de WhatsApp.
+                Gestiona tus sobres y, a partir del 31 de diciembre a las 00:00, lee en privado tus tarjetas y compártelas en WhatsApp.
               </p>
             </div>
           </div>
@@ -537,12 +514,19 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
               {board.title}
             </h1>
             <p className="mt-1 text-xs text-amber-100/75 sm:text-sm">
-              Lee todas las tarjetas (incluso antes de medianoche), modera o compártelas en tus Estados de WhatsApp.
+              {board.isUnlocked
+                ? 'Tus tarjetas ya están abiertas solo para ti. Compártelas como hoja escrita en tus Estados de WhatsApp.'
+                : 'Tus tarjetas permanecerán selladas hasta el 31 de diciembre a las 00:00 (solo tú podrás leerlas).'}
             </p>
           </div>
 
           <div className="shrink-0">
-            <CountdownClock unlockAt={board.unlockAt} isUnlocked={board.isUnlocked} />
+            <CountdownClock
+              unlockAt={board.unlockAt}
+              isUnlocked={board.isUnlocked}
+              isOwner
+              onUnlocked={() => void handleRefresh()}
+            />
           </div>
         </div>
 
@@ -614,7 +598,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
           </span>
           <a
             href={`https://wa.me/?text=${encodeURIComponent(
-              `✨ Tarjeta de Fin de Año de ${statusNoticeCard.senderName || ANONYMOUS_SENDER_LABEL}:\n"${statusNoticeCard.message ?? ''}"\n\n${shareUrl}`
+              `✨ Tarjeta de Fin de Año de ${statusNoticeCard.senderName || ANONYMOUS_SENDER_LABEL}:\n"${statusNoticeCard.message ?? ''}"\n\n${CANONICAL_APP_URL}`
             )}`}
             target="_blank"
             rel="noopener noreferrer"
@@ -632,6 +616,23 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
           className="mt-4 rounded-2xl border border-rose-400/40 bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-100 sm:text-sm"
         >
           {actionError}
+        </div>
+      ) : null}
+
+      {!board.isUnlocked ? (
+        <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-300/35 bg-amber-950/35 px-4 py-3.5 text-xs leading-relaxed text-amber-100 sm:text-sm">
+          <Lock
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+            aria-hidden="true"
+          />
+          <p>
+            <strong className="font-semibold text-amber-200">
+              Sobres sellados hasta el 31 de diciembre a las 00:00:
+            </strong>{' '}
+            para mantener la magia del Fin de Año, los mensajes permanecerán
+            cerrados hasta medianoche. Cuando se abran, solo tú podrás leerlos y
+            publicarlos como hoja escrita en tus Estados de WhatsApp.
+          </p>
         </div>
       ) : null}
 
@@ -656,6 +657,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
               const isToggling = Boolean(togglingIds[card.id]);
               const isExporting = Boolean(exportingIds[card.id]);
               const isSharingStatus = Boolean(sharingStatusIds[card.id]);
+              const canReadCard = board.isUnlocked && Boolean(card.message);
 
               return (
                 <article
@@ -689,9 +691,21 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                       </div>
                     </div>
 
-                    <p className="font-display mt-4 text-base leading-relaxed whitespace-pre-wrap break-words">
-                      {card.message ?? ''}
-                    </p>
+                    {canReadCard ? (
+                      <p className="font-display mt-4 text-base leading-relaxed whitespace-pre-wrap break-words">
+                        {card.message}
+                      </p>
+                    ) : (
+                      <div className="mt-4 flex items-center gap-3 rounded-xl border border-current/20 bg-black/20 px-3.5 py-4">
+                        <Lock
+                          className="h-4 w-4 shrink-0 opacity-85"
+                          aria-hidden="true"
+                        />
+                        <p className="text-xs leading-relaxed opacity-85 sm:text-sm">
+                          Mensaje sellado hasta el 31 de diciembre a las 00:00.
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   <div className="mt-5 border-t border-current/15 pt-3.5">
@@ -701,39 +715,45 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleShareWhatsAppStatus(card, shareUrl)}
-                        disabled={isSharingStatus}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-                      >
-                        {isSharingStatus ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>Estado de WhatsApp</span>
-                      </button>
+                      {canReadCard ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleShareWhatsAppStatus(card)}
+                            disabled={isSharingStatus}
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                          >
+                            {isSharingStatus ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>Estado de WhatsApp</span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPng(card, shareUrl)}
-                        disabled={isExporting}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-                      >
-                        {isExporting ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        )}
-                        <span>Descargar PNG</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadPng(card)}
+                            disabled={isExporting}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                          >
+                            {isExporting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>Descargar PNG</span>
+                          </button>
+                        </>
+                      ) : null}
 
                       <button
                         type="button"
                         onClick={() => handleToggleVisibility(card)}
                         disabled={isToggling}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                          canReadCard ? '' : 'w-full'
+                        }`}
                       >
                         {isToggling ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -742,7 +762,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                         ) : (
                           <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        <span>{card.isHidden ? 'Mostrar' : 'Ocultar'}</span>
+                        <span>{card.isHidden ? 'Mostrar sobre' : 'Ocultar sobre'}</span>
                       </button>
                     </div>
                   </div>

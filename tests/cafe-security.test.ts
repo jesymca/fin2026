@@ -117,6 +117,56 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
     assert.ok(openBoardModalSource.includes('getDeviceBoards'));
     assert.ok(openBoardModalSource.includes('Murales creados desde este dispositivo'));
     assert.ok(openBoardModalSource.includes('wrongPasswordAttempted'));
+    assert.ok(openBoardModalSource.includes('board.isUnlocked'));
+
+    const ownerPortalSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/OwnerPortalClient.tsx'),
+      'utf8'
+    );
+    assert.ok(ownerPortalSource.includes('board.isUnlocked'));
+    assert.ok(ownerPortalSource.includes('CANONICAL_APP_URL'));
+
+    const wallSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/InfiniteCardWall.tsx'),
+      'utf8'
+    );
+    assert.ok(wallSource.includes('isUnlocked && isOwner'));
+    assert.ok(cardModalSource.includes('isUnlocked && isOwner'));
+    assert.ok(leaveModalSource.includes('CARD_COMPOSER_PALETTES'));
+  });
+
+  it('verifies vertical OG artwork, WhatsApp 9:16 invitations, and letter-sheet export with canonical URL', () => {
+    const backdropPath = path.join(ROOT_DIR, 'public/images/new-year-backdrop.jpg');
+    assert.equal(fs.existsSync(backdropPath), true);
+    const backdropStats = fs.statSync(backdropPath);
+    assert.ok(backdropStats.size > 10_000 && backdropStats.size < 300_000);
+
+    const rootOgSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/app/opengraph-image.tsx'),
+      'utf8'
+    );
+    assert.ok(rootOgSource.includes('width: 405'));
+    assert.ok(rootOgSource.includes('height: 720'));
+    assert.ok(rootOgSource.includes('CREA TU MURO DE MENSAJES DE FIN DE AÑO'));
+    assert.ok(rootOgSource.includes('https://fin2026-2027.vercel.app/'));
+
+    const slugOgSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/app/[slug]/opengraph-image.tsx'),
+      'utf8'
+    );
+    assert.ok(slugOgSource.includes('width: 405'));
+    assert.ok(slugOgSource.includes('height: 720'));
+    assert.ok(slugOgSource.includes('DÉJALE UN MENSAJE A'));
+    assert.ok(slugOgSource.includes('https://fin2026-2027.vercel.app/'));
+
+    const cardExportSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/lib/card-export.ts'),
+      'utf8'
+    );
+    assert.ok(cardExportSource.includes('CANONICAL_APP_URL'));
+    assert.ok(cardExportSource.includes('https://fin2026-2027.vercel.app/'));
+    assert.ok(cardExportSource.includes('renderBoardStatusInvitePngBlob'));
+    assert.ok(cardExportSource.includes('renderHomeStatusInvitePngBlob'));
   });
 
   it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {

@@ -340,7 +340,8 @@ describe('API & Capsule End-to-End Flow', () => {
     }
 
     // ------------------------------------------------------------------
-    // d) Owner access with exact user-chosen password BEFORE unlock_at reads all messages
+    // d) Owner access BEFORE unlock_at: authenticated for moderation,
+    //    but messages stay strictly sealed until Dec 31 00:00
     // ------------------------------------------------------------------
     const ownerBeforeRes = await getBoardHandler(
       new NextRequest(
@@ -353,16 +354,19 @@ describe('API & Capsule End-to-End Flow', () => {
       { params: Promise.resolve({ slug: createdBoard.slug }) }
     );
     assert.equal(ownerBeforeRes.status, 200);
-    const ownerBefore = (await ownerBeforeRes.json()) as BoardDetailResponse;
+    const ownerBeforeRaw = await ownerBeforeRes.text();
+    assert.equal(ownerBeforeRaw.includes(secretMessage1), false);
+    assert.equal(ownerBeforeRaw.includes(secretMessage2), false);
+
+    const ownerBefore = JSON.parse(ownerBeforeRaw) as BoardDetailResponse;
     assert.equal(ownerBefore.isOwner, true);
     assert.equal(ownerBefore.isUnlocked, false);
     assert.equal(ownerBefore.cardCount, 2);
-
-    const ownerMessages = new Map(
-      ownerBefore.cards.map((c) => [c.id, c.message])
-    );
-    assert.equal(ownerMessages.get(card1Payload.card.id), secretMessage1);
-    assert.equal(ownerMessages.get(card2Payload.card.id), secretMessage2);
+    for (const card of ownerBefore.cards) {
+      assert.equal('message' in card, false);
+      assert.equal(card.message, undefined);
+      assert.equal(card.isHidden, false);
+    }
 
     // ------------------------------------------------------------------
     // e) PATCH /api/cards/[id] authorization (case-sensitive) + hiding cards
@@ -418,7 +422,7 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(publicAfterHideBeforeUnlock.cards[0].id, card2Payload.card.id);
     assert.equal('message' in publicAfterHideBeforeUnlock.cards[0], false);
 
-    // Owner still sees hidden card with isHidden: true
+    // Owner still sees hidden card metadata with isHidden: true, message remains sealed before unlock_at
     const ownerAfterHideRes = await getBoardHandler(
       new NextRequest(
         `http://localhost:3000/api/boards/${createdBoard.slug}`,
@@ -427,31 +431,70 @@ describe('API & Capsule End-to-End Flow', () => {
       { params: Promise.resolve({ slug: createdBoard.slug }) }
     );
     assert.equal(ownerAfterHideRes.status, 200);
-    const ownerAfterHide = (await ownerAfterHideRes.json()) as BoardDetailResponse;
+    const ownerAfterHideRaw = await ownerAfterHideRes.text();
+    assert.equal(ownerAfterHideRaw.includes(secretMessage1), false);
+    assert.equal(ownerAfterHideRaw.includes(secretMessage2), false);
+
+    const ownerAfterHide = JSON.parse(ownerAfterHideRaw) as BoardDetailResponse;
     assert.equal(ownerAfterHide.cardCount, 2);
     const hiddenCardForOwner = ownerAfterHide.cards.find(
       (c) => c.id === card1Payload.card.id
     );
     assert.equal(hiddenCardForOwner?.isHidden, true);
-    assert.equal(hiddenCardForOwner?.message, secretMessage1);
+    assert.equal(hiddenCardForOwner?.message, undefined);
 
     // ------------------------------------------------------------------
-    // f) AFTER unlock_at: time-travel & real HTTP unlocked route handler
+    // f) AFTER unlock_at: public visitors STILL cannot read messages;
+    //    ONLY the authenticated owner can read messages (both time-travel & HTTP)
     // ------------------------------------------------------------------
-    const afterUnlockDetail = await getBoardDetail(
+    const afterUnlockPublic = await getBoardDetail(
       createdBoard.slug,
       undefined,
       DEFAULT_UNLOCK_MS + 60_000
     );
-    assert.ok(afterUnlockDetail);
-    assert.equal(afterUnlockDetail.isUnlocked, true);
-    assert.equal(afterUnlockDetail.isOwner, false);
-    assert.equal(afterUnlockDetail.cardCount, 1);
-    assert.equal(afterUnlockDetail.cards.length, 1);
-    assert.equal(afterUnlockDetail.cards[0].id, card2Payload.card.id);
-    assert.equal(afterUnlockDetail.cards[0].message, secretMessage2);
+    assert.ok(afterUnlockPublic);
+    assert.equal(afterUnlockPublic.isUnlocked, true);
+    assert.equal(afterUnlockPublic.isOwner, false);
+    assert.equal(afterUnlockPublic.cardCount, 1);
+    assert.equal(afterUnlockPublic.cards.length, 1);
+    assert.equal(afterUnlockPublic.cards[0].id, card2Payload.card.id);
+    assert.equal('message' in afterUnlockPublic.cards[0], false);
+    assert.equal(afterUnlockPublic.cards[0].message, undefined);
     assert.equal(
-      JSON.stringify(afterUnlockDetail).includes(secretMessage1),
+      JSON.stringify(afterUnlockPublic).includes(secretMessage1),
+      false
+    );
+    assert.equal(
+      JSON.stringify(afterUnlockPublic).includes(secretMessage2),
+      false
+    );
+
+    const afterUnlockOwner = await getBoardDetail(
+      createdBoard.slug,
+      ownerPassword,
+      DEFAULT_UNLOCK_MS + 60_000
+    );
+    assert.ok(afterUnlockOwner);
+    assert.equal(afterUnlockOwner.isUnlocked, true);
+    assert.equal(afterUnlockOwner.isOwner, true);
+    assert.equal(afterUnlockOwner.cardCount, 2);
+    const unlockedOwnerMessages = new Map(
+      afterUnlockOwner.cards.map((c) => [c.id, c])
+    );
+    assert.equal(
+      unlockedOwnerMessages.get(card1Payload.card.id)?.message,
+      secretMessage1
+    );
+    assert.equal(
+      unlockedOwnerMessages.get(card1Payload.card.id)?.isHidden,
+      true
+    );
+    assert.equal(
+      unlockedOwnerMessages.get(card2Payload.card.id)?.message,
+      secretMessage2
+    );
+    assert.equal(
+      unlockedOwnerMessages.get(card2Payload.card.id)?.isHidden,
       false
     );
 
@@ -480,7 +523,7 @@ describe('API & Capsule End-to-End Flow', () => {
       buildJsonRequest('http://localhost:3000/api/cards', 'POST', {
         slug: unlockedHttpBoard.slug,
         senderName: 'Carlos',
-        message: 'Mensaje público tras apertura',
+        message: 'Mensaje privado solo para el dueño tras apertura',
         style: 'crimson',
       })
     );
@@ -506,21 +549,60 @@ describe('API & Capsule End-to-End Flow', () => {
     );
     assert.equal(hideUnlockedRes.status, 200);
 
-    const unlockedGetRes = await getBoardHandler(
+    // Public visitor after unlock_at STILL cannot read messages
+    const unlockedPublicGetRes = await getBoardHandler(
       new NextRequest(
         `http://localhost:3000/api/boards/${unlockedHttpBoard.slug}`
       ),
       { params: Promise.resolve({ slug: unlockedHttpBoard.slug }) }
     );
-    assert.equal(unlockedGetRes.status, 200);
-    const unlockedGetRaw = await unlockedGetRes.text();
-    assert.equal(unlockedGetRaw.includes('Mensaje moderado oculto'), false);
-    const unlockedGet = JSON.parse(unlockedGetRaw) as BoardDetailResponse;
-    assert.equal(unlockedGet.isUnlocked, true);
-    assert.equal(unlockedGet.isOwner, false);
-    assert.equal(unlockedGet.cardCount, 1);
-    assert.equal(unlockedGet.cards[0].id, uCardVisible.card.id);
-    assert.equal(unlockedGet.cards[0].message, 'Mensaje público tras apertura');
+    assert.equal(unlockedPublicGetRes.status, 200);
+    const unlockedPublicGetRaw = await unlockedPublicGetRes.text();
+    assert.equal(
+      unlockedPublicGetRaw.includes(
+        'Mensaje privado solo para el dueño tras apertura'
+      ),
+      false
+    );
+    assert.equal(
+      unlockedPublicGetRaw.includes('Mensaje moderado oculto'),
+      false
+    );
+    const unlockedPublicGet = JSON.parse(
+      unlockedPublicGetRaw
+    ) as BoardDetailResponse;
+    assert.equal(unlockedPublicGet.isUnlocked, true);
+    assert.equal(unlockedPublicGet.isOwner, false);
+    assert.equal(unlockedPublicGet.cardCount, 1);
+    assert.equal(unlockedPublicGet.cards[0].id, uCardVisible.card.id);
+    assert.equal('message' in unlockedPublicGet.cards[0], false);
+
+    // Authenticated owner after unlock_at reads all messages
+    const unlockedOwnerGetRes = await getBoardHandler(
+      new NextRequest(
+        `http://localhost:3000/api/boards/${unlockedHttpBoard.slug}`,
+        { headers: { 'x-owner-code': unlockedBoardPassword } }
+      ),
+      { params: Promise.resolve({ slug: unlockedHttpBoard.slug }) }
+    );
+    assert.equal(unlockedOwnerGetRes.status, 200);
+    const unlockedOwnerGet =
+      (await unlockedOwnerGetRes.json()) as BoardDetailResponse;
+    assert.equal(unlockedOwnerGet.isUnlocked, true);
+    assert.equal(unlockedOwnerGet.isOwner, true);
+    assert.equal(unlockedOwnerGet.cardCount, 2);
+    const httpOwnerCardMap = new Map(
+      unlockedOwnerGet.cards.map((c) => [c.id, c])
+    );
+    assert.equal(
+      httpOwnerCardMap.get(uCardVisible.card.id)?.message,
+      'Mensaje privado solo para el dueño tras apertura'
+    );
+    assert.equal(
+      httpOwnerCardMap.get(uCardHidden.card.id)?.message,
+      'Mensaje moderado oculto'
+    );
+    assert.equal(httpOwnerCardMap.get(uCardHidden.card.id)?.isHidden, true);
 
     // ------------------------------------------------------------------
     // g) Cron cleanup (GET & POST): secret validation + expired cascade

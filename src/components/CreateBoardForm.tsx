@@ -11,12 +11,14 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   Lock,
   Share2,
   Sparkles,
 } from 'lucide-react';
+import { renderBoardStatusInvitePngBlob } from '@/lib/card-export';
 import {
   BOARD_THEMES,
   type BoardTheme,
@@ -29,6 +31,7 @@ import {
   THEME_META,
 } from '@/lib/constants';
 import { saveDeviceBoard } from '@/lib/device-boards';
+import { shareOrDownloadImageBlob } from '@/lib/share-image';
 import { CopyButton } from './CopyButton';
 
 const emptySubscribe = () => () => {};
@@ -202,6 +205,8 @@ export function CreateBoardForm({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreateBoardResponse | null>(null);
+  const [sharingStatusImg, setSharingStatusImg] = useState(false);
+  const [statusImgNotice, setStatusImgNotice] = useState<string | null>(null);
 
   const theme = controlledTheme ?? internalTheme;
   const activeMeta = THEME_META[theme] ?? THEME_META['gold-night'];
@@ -282,6 +287,39 @@ export function CreateBoardForm({
     setOwnerPassword('');
     setShowPassword(false);
     setError(null);
+    setStatusImgNotice(null);
+  }
+
+  async function handleShareStatusInvite(
+    boardData: CreateBoardResponse,
+    shareUrl: string
+  ) {
+    setSharingStatusImg(true);
+    setStatusImgNotice(null);
+    try {
+      const blob = await renderBoardStatusInvitePngBlob(
+        boardData.title,
+        boardData.slug,
+        boardData.theme
+      );
+      const outcome = await shareOrDownloadImageBlob(
+        blob,
+        `estado-mural-${boardData.slug}.png`,
+        {
+          title: `Déjale un mensaje a ${boardData.title}`,
+          text: `✨ Déjame una tarjeta de Fin de Año:\n${shareUrl}`,
+        }
+      );
+      if (outcome === 'downloaded') {
+        setStatusImgNotice(
+          '¡Imagen vertical 9:16 descargada! Súbela directo a tu Estado de WhatsApp.'
+        );
+      }
+    } catch {
+      setStatusImgNotice('No se pudo generar la imagen vertical en este navegador.');
+    } finally {
+      setSharingStatusImg(false);
+    }
   }
 
   if (created) {
@@ -363,11 +401,25 @@ export function CreateBoardForm({
               <span>Compartir por WhatsApp</span>
             </a>
 
+            <button
+              type="button"
+              onClick={() => void handleShareStatusInvite(created, shareUrl)}
+              disabled={sharingStatusImg}
+              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${createdTokens.secondaryBtn}`}
+            >
+              {sharingStatusImg ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>Imagen vertical Estado (9:16)</span>
+            </button>
+
             <a
               href={saveSelfWhatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
+              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:col-span-2 ${
                 createdTheme.isLight
                   ? 'border-emerald-700/40 bg-emerald-100 text-emerald-950 hover:bg-emerald-200/80'
                   : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
@@ -377,6 +429,15 @@ export function CreateBoardForm({
               <span>Guardar enlace en mi WhatsApp</span>
             </a>
           </div>
+
+          {statusImgNotice ? (
+            <p
+              role="status"
+              className="mt-3 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-center text-xs font-medium"
+            >
+              {statusImgNotice}
+            </p>
+          ) : null}
         </div>
 
         {/* Owner Reminder + Actions */}
@@ -385,11 +446,13 @@ export function CreateBoardForm({
         >
           <p className="inline-flex items-center justify-center gap-1.5 font-semibold">
             <Crown className={`h-4 w-4 shrink-0 ${createdTokens.accentIcon}`} aria-hidden="true" />
-            <span>¿Quieres abrir o moderar tus tarjetas antes de medianoche?</span>
+            <span>Privacidad total solo para ti</span>
           </p>
           <p className="mt-1">
-            Entra a tu mural y pulsa <strong>«Este es mi mural»</strong> con la
-            clave privada que acabas de crear.
+            Nadie más podrá leer tus tarjetas. El{' '}
+            <strong>31 de diciembre a las 00:00</strong>, entra a tu mural y
+            pulsa <strong>«Este es mi mural»</strong> con tu clave privada para
+            leerlas y publicarlas en tus Estados de WhatsApp.
           </p>
         </div>
 

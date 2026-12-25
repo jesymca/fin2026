@@ -93,7 +93,7 @@ export function CardModal({
 
   const meta = CARD_STYLE_META[card.style] ?? CARD_STYLE_META.classic;
   const senderLabel = card.senderName?.trim() || ANONYMOUS_SENDER_LABEL;
-  const canReadMessage = isUnlocked || isOwner;
+  const canReadMessage = isUnlocked && isOwner;
   const resolvedShareUrl =
     shareUrl ??
     (typeof window !== 'undefined'
@@ -101,7 +101,7 @@ export function CardModal({
       : `/${boardSlug}`);
 
   const whatsappTextHref = `https://wa.me/?text=${encodeURIComponent(
-    `✨ Tarjeta de Fin de Año de ${senderLabel} en "${boardTitle}":\n"${card.message ?? ''}"\n\nMira el mural: ${resolvedShareUrl}`
+    `✨ Tarjeta de Fin de Año de ${senderLabel}:\n"${card.message ?? ''}"\n\nCrea el tuyo en https://fin2026-2027.vercel.app/`
   )}`;
 
   async function handleDownloadPng() {
@@ -332,15 +332,57 @@ export function CardModal({
             </div>
 
             <h3 className="font-display mt-4 text-xl font-semibold sm:text-2xl">
-              Tarjeta sellada hasta Fin de Año
+              {isOwner
+                ? 'Tarjeta sellada hasta el 31 de diciembre'
+                : isUnlocked
+                  ? 'Mensaje privado del propietario'
+                  : 'Tarjeta sellada hasta el 31 de diciembre'}
             </h3>
             <p className="mt-2 max-w-sm text-sm leading-relaxed opacity-85">
-              Dejada con cariño por <strong>{senderLabel}</strong> el{' '}
-              {formatCardDate(card.createdAt)}. Su mensaje se revelará el 31 de
-              diciembre a medianoche.
+              {isOwner ? (
+                <>
+                  Dejada con cariño por <strong>{senderLabel}</strong> el{' '}
+                  {formatCardDate(card.createdAt)}. Todos tus mensajes se
+                  desbloquearán automáticamente el{' '}
+                  <strong>31 de diciembre a las 00:00</strong> solo para ti.
+                </>
+              ) : isUnlocked ? (
+                <>
+                  Dejada por <strong>{senderLabel}</strong> el{' '}
+                  {formatCardDate(card.createdAt)}. Por privacidad, solo la
+                  persona dueña de este mural puede leer los mensajes.
+                </>
+              ) : (
+                <>
+                  Dejada con cariño por <strong>{senderLabel}</strong> el{' '}
+                  {formatCardDate(card.createdAt)}. Permanecerá sellada hasta el
+                  31 de diciembre a medianoche y solo podrá leerla el
+                  propietario.
+                </>
+              )}
             </p>
 
-            {onRequestOwnerUnlock ? (
+            {isOwner && onToggleHidden ? (
+              <button
+                type="button"
+                onClick={() => onToggleHidden(card)}
+                disabled={togglingHidden}
+                className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-4 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                {togglingHidden ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : card.isHidden ? (
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {card.isHidden
+                    ? 'Mostrar sobre en el muro'
+                    : 'Ocultar sobre del muro'}
+                </span>
+              </button>
+            ) : !isOwner && onRequestOwnerUnlock ? (
               <button
                 type="button"
                 onClick={() => {
@@ -352,7 +394,7 @@ export function CardModal({
                 <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>¿Es tu mural? Abrir con «Este es mi mural»</span>
               </button>
-            ) : (
+            ) : !isOwner ? (
               <Link
                 href={`/abrir?slug=${encodeURIComponent(boardSlug)}`}
                 className="mt-6 inline-flex items-center gap-1.5 rounded-xl border border-current/25 bg-black/15 px-4 py-2 text-xs font-semibold transition hover:bg-black/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
@@ -360,7 +402,7 @@ export function CardModal({
                 <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>¿Creaste este mural? Abrir con tu clave</span>
               </Link>
-            )}
+            ) : null}
           </div>
         )}
       </div>

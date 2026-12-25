@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
 import {
   CARD_STYLE_META,
@@ -16,14 +17,174 @@ import {
 
 interface LeaveCardModalProps {
   slug: string;
+  boardTitle?: string;
   isOpen: boolean;
   isUnlocked: boolean;
   onClose: () => void;
   onCardCreated: (card: BoardCardItem) => void;
 }
 
+interface CardComposerPalette {
+  isLight: boolean;
+  headerBg: string;
+  headerBorder: string;
+  closeBtn: string;
+  titleIcon: string;
+  muted: string;
+  label: string;
+  counter: string;
+  counterWarn: string;
+  input: string;
+  sheet: string;
+  sheetLine: string;
+  ringOffset: string;
+  ringActive: string;
+  submitBtn: string;
+  secondaryBtn: string;
+  errorBox: string;
+}
+
+const CARD_COMPOSER_PALETTES: Record<CardStyle, CardComposerPalette> = {
+  classic: {
+    isLight: false,
+    headerBg: 'bg-[#121728]/90',
+    headerBorder: 'border-amber-400/20',
+    closeBtn: 'border-amber-200/25 bg-white/10 text-amber-50 hover:bg-white/20',
+    titleIcon: 'text-amber-300',
+    muted: 'text-amber-100/75',
+    label: 'text-amber-100',
+    counter: 'text-amber-200/70',
+    counterWarn: 'text-amber-300',
+    input:
+      'border-amber-300/25 bg-black/35 text-amber-50 placeholder:text-amber-100/45 focus:border-amber-300 focus-visible:ring-amber-400/50',
+    sheet: 'border-amber-400/35 bg-black/25',
+    sheetLine: 'border-amber-300/20',
+    ringOffset: 'ring-offset-[#121728]',
+    ringActive: 'ring-amber-300',
+    submitBtn:
+      'bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 text-slate-950 shadow-amber-500/20',
+    secondaryBtn:
+      'border-white/20 bg-white/10 text-amber-50 hover:bg-white/15',
+    errorBox: 'border-rose-400/40 bg-rose-950/60 text-rose-100',
+  },
+  spark: {
+    isLight: false,
+    headerBg: 'bg-[#26140c]/90',
+    headerBorder: 'border-orange-300/25',
+    closeBtn: 'border-orange-200/25 bg-white/10 text-orange-50 hover:bg-white/20',
+    titleIcon: 'text-orange-300',
+    muted: 'text-orange-100/80',
+    label: 'text-orange-100',
+    counter: 'text-orange-200/75',
+    counterWarn: 'text-yellow-300',
+    input:
+      'border-orange-300/30 bg-black/35 text-orange-50 placeholder:text-orange-100/45 focus:border-orange-300 focus-visible:ring-orange-400/50',
+    sheet: 'border-orange-300/35 bg-black/25',
+    sheetLine: 'border-orange-300/20',
+    ringOffset: 'ring-offset-[#26140c]',
+    ringActive: 'ring-orange-300',
+    submitBtn:
+      'bg-gradient-to-r from-orange-300 via-amber-300 to-yellow-300 text-slate-950 shadow-orange-500/20',
+    secondaryBtn:
+      'border-white/20 bg-white/10 text-orange-50 hover:bg-white/15',
+    errorBox: 'border-rose-300/45 bg-rose-950/65 text-rose-100',
+  },
+  pine: {
+    isLight: false,
+    headerBg: 'bg-[#091f17]/90',
+    headerBorder: 'border-emerald-300/25',
+    closeBtn:
+      'border-emerald-200/25 bg-white/10 text-emerald-50 hover:bg-white/20',
+    titleIcon: 'text-emerald-300',
+    muted: 'text-emerald-100/80',
+    label: 'text-emerald-100',
+    counter: 'text-emerald-200/75',
+    counterWarn: 'text-amber-300',
+    input:
+      'border-emerald-300/30 bg-black/35 text-emerald-50 placeholder:text-emerald-100/45 focus:border-emerald-300 focus-visible:ring-emerald-400/50',
+    sheet: 'border-emerald-300/35 bg-black/25',
+    sheetLine: 'border-emerald-300/20',
+    ringOffset: 'ring-offset-[#091f17]',
+    ringActive: 'ring-emerald-300',
+    submitBtn:
+      'bg-gradient-to-r from-emerald-300 via-teal-200 to-amber-300 text-slate-950 shadow-emerald-600/20',
+    secondaryBtn:
+      'border-white/20 bg-white/10 text-emerald-50 hover:bg-white/15',
+    errorBox: 'border-rose-400/45 bg-rose-950/60 text-rose-100',
+  },
+  crimson: {
+    isLight: false,
+    headerBg: 'bg-[#2c0b16]/90',
+    headerBorder: 'border-rose-300/25',
+    closeBtn: 'border-rose-200/25 bg-white/10 text-rose-50 hover:bg-white/20',
+    titleIcon: 'text-rose-300',
+    muted: 'text-rose-100/80',
+    label: 'text-rose-100',
+    counter: 'text-rose-200/75',
+    counterWarn: 'text-amber-300',
+    input:
+      'border-rose-300/30 bg-black/35 text-rose-50 placeholder:text-rose-100/45 focus:border-rose-300 focus-visible:ring-rose-400/50',
+    sheet: 'border-rose-300/35 bg-black/25',
+    sheetLine: 'border-rose-300/20',
+    ringOffset: 'ring-offset-[#2c0b16]',
+    ringActive: 'ring-rose-300',
+    submitBtn:
+      'bg-gradient-to-r from-rose-300 via-amber-200 to-amber-300 text-slate-950 shadow-rose-600/20',
+    secondaryBtn:
+      'border-white/20 bg-white/10 text-rose-50 hover:bg-white/15',
+    errorBox: 'border-amber-300/45 bg-black/45 text-amber-100',
+  },
+  snow: {
+    isLight: true,
+    headerBg: 'bg-[#fbf7ee]/95',
+    headerBorder: 'border-amber-900/15',
+    closeBtn:
+      'border-amber-900/20 bg-amber-900/5 text-stone-800 hover:bg-amber-900/15',
+    titleIcon: 'text-amber-700',
+    muted: 'text-stone-600',
+    label: 'text-stone-800',
+    counter: 'text-amber-900/70',
+    counterWarn: 'text-rose-700',
+    input:
+      'border-amber-900/20 bg-white/85 text-stone-900 placeholder:text-stone-400 focus:border-amber-600 focus-visible:ring-amber-500/40',
+    sheet: 'border-amber-800/25 bg-white/80',
+    sheetLine: 'border-amber-800/20',
+    ringOffset: 'ring-offset-[#f7f2e7]',
+    ringActive: 'ring-amber-700',
+    submitBtn:
+      'bg-gradient-to-r from-amber-800 via-amber-700 to-amber-800 text-amber-50 shadow-amber-900/20',
+    secondaryBtn:
+      'border-amber-900/20 bg-white/75 text-stone-800 hover:bg-white',
+    errorBox: 'border-rose-400/60 bg-rose-50 text-rose-900',
+  },
+  aurora: {
+    isLight: false,
+    headerBg: 'bg-[#131130]/90',
+    headerBorder: 'border-indigo-300/25',
+    closeBtn:
+      'border-indigo-200/25 bg-white/10 text-indigo-50 hover:bg-white/20',
+    titleIcon: 'text-indigo-300',
+    muted: 'text-indigo-100/80',
+    label: 'text-indigo-100',
+    counter: 'text-indigo-200/75',
+    counterWarn: 'text-amber-300',
+    input:
+      'border-indigo-300/30 bg-black/35 text-indigo-50 placeholder:text-indigo-100/45 focus:border-indigo-300 focus-visible:ring-indigo-400/50',
+    sheet: 'border-indigo-300/35 bg-black/25',
+    sheetLine: 'border-indigo-300/20',
+    ringOffset: 'ring-offset-[#131130]',
+    ringActive: 'ring-indigo-300',
+    submitBtn:
+      'bg-gradient-to-r from-indigo-300 via-violet-200 to-amber-200 text-slate-950 shadow-indigo-600/20',
+    secondaryBtn:
+      'border-white/20 bg-white/10 text-indigo-50 hover:bg-white/15',
+    errorBox: 'border-rose-400/45 bg-rose-950/60 text-rose-100',
+  },
+};
+
 export function LeaveCardModal({
   slug,
+  boardTitle,
   isOpen,
   isUnlocked,
   onClose,
@@ -48,9 +209,12 @@ export function LeaveCardModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) {
+  if (!isOpen || typeof document === 'undefined') {
     return null;
   }
+
+  const activeStyleMeta = CARD_STYLE_META[style] ?? CARD_STYLE_META.classic;
+  const palette = CARD_COMPOSER_PALETTES[style] ?? CARD_COMPOSER_PALETTES.classic;
 
   function resetForAnother() {
     setSentCard(null);
@@ -103,12 +267,12 @@ export function LeaveCardModal({
         return;
       }
 
+      // Nunca adjuntamos el texto del mensaje al muro público: solo el propietario podrá leerlo.
       const newCard: BoardCardItem = {
         id: payload.card.id,
         senderName: payload.card.senderName,
         style: payload.card.style,
         createdAt: payload.card.createdAt,
-        ...(isUnlocked ? { message: trimmedMessage } : {}),
       };
 
       onCardCreated(newCard);
@@ -120,7 +284,7 @@ export function LeaveCardModal({
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -129,206 +293,250 @@ export function LeaveCardModal({
       onClick={handleCloseModal}
     >
       <div
-        className="relative max-h-[86dvh] w-full overflow-y-auto rounded-3xl border border-amber-300/30 bg-[#0d1426] p-5 text-amber-50 shadow-2xl sm:max-w-xl sm:p-7"
+        className={`flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-3xl border shadow-2xl transition-all duration-500 sm:max-w-xl ${activeStyleMeta.surfaceClass}`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-amber-300" aria-hidden="true" />
-            <h2 id="leave-card-title" className="font-display text-xl font-semibold">
-              Dejar una tarjeta de Fin de Año
-            </h2>
+        {/* Pinned Header Bar */}
+        <div
+          className={`flex shrink-0 items-center justify-between gap-3 border-b px-5 py-3.5 transition-colors duration-500 sm:px-7 ${palette.headerBg} ${palette.headerBorder}`}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Sparkles
+              className={`h-5 w-5 shrink-0 ${palette.titleIcon}`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <h2
+                id="leave-card-title"
+                className="font-display truncate text-lg font-semibold sm:text-xl"
+              >
+                {boardTitle
+                  ? `Deja una tarjeta para ${boardTitle}`
+                  : 'Dejar una tarjeta de Fin de Año'}
+              </h2>
+              <p className={`truncate text-[11px] ${palette.muted}`}>
+                Vista previa en vivo · {activeStyleMeta.label}
+              </p>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={handleCloseModal}
             aria-label="Cerrar formulario"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-amber-100 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.closeBtn}`}
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        {sentCard ? (
-          <div className="mt-6 flex flex-col items-center py-4 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-200">
-              <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
-            </div>
-            <h3 className="font-display mt-4 text-2xl font-semibold text-amber-50">
-              ¡Tarjeta guardada en la cápsula!
-            </h3>
-            <p className="mt-2 max-w-sm text-sm leading-relaxed text-amber-100/80">
-              {isUnlocked
-                ? 'Tu deseo ya es visible en el muro infinito para celebrar juntos.'
-                : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre a medianoche.'}
-            </p>
-            <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="inline-flex flex-1 items-center justify-center rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-              >
-                Ver en el muro
-              </button>
-              <button
-                type="button"
-                onClick={resetForAnother}
-                className="inline-flex flex-1 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-amber-100 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-              >
-                Dejar otra tarjeta
-              </button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-5" noValidate>
-            {/* Honeypot invisible field */}
-            <input
-              type="text"
-              name="website"
-              value={website}
-              onChange={(event) => setWebsite(event.target.value)}
-              className="sr-only"
-              tabIndex={-1}
-              autoComplete="off"
-              aria-hidden="true"
-            />
-
-            <div>
-              <div className="flex items-baseline justify-between gap-2">
-                <label
-                  htmlFor="card-sender"
-                  className="text-sm font-semibold text-amber-100"
-                >
-                  Tu firma
-                </label>
-                <span className="font-mono text-xs text-amber-200/60">
-                  {senderName.length}/{MAX_SENDER_LENGTH}
-                </span>
+        {/* Scrollable Body */}
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-5 sm:p-7">
+          {sentCard ? (
+            <div className="flex flex-col items-center py-4 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300">
+                <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
               </div>
+              <h3 className="font-display mt-4 text-2xl font-semibold">
+                ¡Tarjeta guardada en la cápsula!
+              </h3>
+              <p className={`mt-2 max-w-sm text-sm leading-relaxed ${palette.muted}`}>
+                {isUnlocked
+                  ? 'Tu tarjeta ya llegó al mural. Solo su propietario podrá leer tu mensaje con su clave privada.'
+                  : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre a medianoche (solo visible para el propietario).'}
+              </p>
+              <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={handleCloseModal}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center rounded-xl px-4 py-2.5 text-sm font-bold transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.submitBtn}`}
+                >
+                  Ver en el muro
+                </button>
+                <button
+                  type="button"
+                  onClick={resetForAnother}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center rounded-xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.secondaryBtn}`}
+                >
+                  Dejar otra tarjeta
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              {/* Honeypot invisible field */}
               <input
-                id="card-sender"
-                name="senderName"
                 type="text"
-                maxLength={MAX_SENDER_LENGTH}
-                value={senderName}
-                onChange={(event) => setSenderName(event.target.value)}
-                placeholder="Para que sepa de quién es la tarjeta"
-                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-2.5 text-sm text-amber-50 placeholder:text-amber-100/45 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+                name="website"
+                value={website}
+                onChange={(event) => setWebsite(event.target.value)}
+                className="sr-only"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
               />
-            </div>
 
-            <div>
-              <div className="flex items-baseline justify-between gap-2">
-                <label
-                  htmlFor="card-message"
-                  className="text-sm font-semibold text-amber-100"
+              {/* Live Color Palette Picker first so user watches the sheet change in real time */}
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    id="card-style-label"
+                    className={`block text-sm font-semibold ${palette.label}`}
+                  >
+                    Elige el color de tu tarjeta
+                  </span>
+                  <span className={`text-[11px] font-medium ${palette.muted}`}>
+                    {activeStyleMeta.tagline}
+                  </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="card-style-label"
+                  className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3"
                 >
-                  Tu deseo para este Fin de Año
-                </label>
-                <span
-                  className={`font-mono text-xs ${
-                    message.length >= MAX_MESSAGE_LENGTH - 25
-                      ? 'text-amber-300'
-                      : 'text-amber-200/60'
-                  }`}
-                >
-                  {message.length} / {MAX_MESSAGE_LENGTH}
-                </span>
+                  {CARD_STYLES.map((styleId) => {
+                    const meta = CARD_STYLE_META[styleId];
+                    const selected = style === styleId;
+                    return (
+                      <button
+                        key={styleId}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setStyle(styleId)}
+                        className={`cursor-pointer rounded-2xl border p-2.5 text-left transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                          meta.surfaceClass
+                        } ${
+                          selected
+                            ? `scale-[1.02] ring-2 ring-offset-2 ${palette.ringActive} ${palette.ringOffset}`
+                            : 'opacity-80 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.accentDot}`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-xs font-bold">
+                            {meta.label}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-[11px] opacity-80">
+                          {meta.tagline}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <textarea
-                id="card-message"
-                name="message"
-                required
-                rows={4}
-                maxLength={MAX_MESSAGE_LENGTH}
-                value={message}
-                onChange={(event) => {
-                  setMessage(event.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="Escribe un agradecimiento, un recuerdo especial o un deseo bonito para el 2027..."
-                className="mt-1.5 w-full resize-y rounded-2xl border border-white/15 bg-black/35 px-4 py-3 text-sm leading-relaxed text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
-              />
-            </div>
 
-            <div>
-              <span
-                id="card-style-label"
-                className="block text-sm font-semibold text-amber-100"
-              >
-                Diseño de tu tarjeta
-              </span>
+              {/* Live Letter Sheet Composer Container */}
               <div
-                role="radiogroup"
-                aria-labelledby="card-style-label"
-                className="mt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+                className={`rounded-2xl border p-4 transition-colors duration-500 sm:p-5 ${palette.sheet}`}
               >
-                {CARD_STYLES.map((styleId) => {
-                  const meta = CARD_STYLE_META[styleId];
-                  const selected = style === styleId;
-                  return (
-                    <button
-                      key={styleId}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      onClick={() => setStyle(styleId)}
-                      className={`rounded-2xl border p-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
-                        meta.surfaceClass
-                      } ${
-                        selected
-                          ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-[#0d1426]'
-                          : 'opacity-85 hover:opacity-100'
+                <div
+                  className={`mb-4 flex items-center justify-between border-b pb-2.5 text-[11px] font-semibold tracking-wider uppercase ${palette.sheetLine} ${palette.muted}`}
+                >
+                  <span>✦ Hoja de Fin de Año · 2026 — 2027</span>
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className={`h-2 w-2 rounded-full ${activeStyleMeta.accentDot}`}
+                      aria-hidden="true"
+                    />
+                    <span>{activeStyleMeta.label}</span>
+                  </span>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="card-message"
+                      className={`text-sm font-semibold ${palette.label}`}
+                    >
+                      Tu deseo para este Fin de Año
+                    </label>
+                    <span
+                      className={`font-mono text-xs ${
+                        message.length >= MAX_MESSAGE_LENGTH - 25
+                          ? palette.counterWarn
+                          : palette.counter
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${meta.accentDot}`}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate text-xs font-bold">
-                          {meta.label}
-                        </span>
-                      </div>
-                      <p className="mt-1 line-clamp-1 text-[11px] opacity-80">
-                        {meta.tagline}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                      {message.length} / {MAX_MESSAGE_LENGTH}
+                    </span>
+                  </div>
+                  <textarea
+                    id="card-message"
+                    name="message"
+                    required
+                    rows={4}
+                    maxLength={MAX_MESSAGE_LENGTH}
+                    value={message}
+                    onChange={(event) => {
+                      setMessage(event.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder="Escribe un agradecimiento, un recuerdo especial o un deseo bonito para el 2027..."
+                    className={`font-display mt-2 w-full resize-y rounded-2xl border px-4 py-3 text-base leading-relaxed transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
+                  />
+                </div>
 
-            {error ? (
-              <div
-                role="alert"
-                className="rounded-2xl border border-rose-400/40 bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-100 sm:text-sm"
+                <div className="mt-4">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label
+                      htmlFor="card-sender"
+                      className={`text-sm font-semibold ${palette.label}`}
+                    >
+                      Tu firma
+                    </label>
+                    <span className={`font-mono text-xs ${palette.counter}`}>
+                      {senderName.length}/{MAX_SENDER_LENGTH}
+                    </span>
+                  </div>
+                  <input
+                    id="card-sender"
+                    name="senderName"
+                    type="text"
+                    maxLength={MAX_SENDER_LENGTH}
+                    value={senderName}
+                    onChange={(event) => setSenderName(event.target.value)}
+                    placeholder="Para que sepa de quién es la tarjeta"
+                    className={`mt-1.5 w-full rounded-2xl border px-4 py-2.5 text-sm transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
+                  />
+                </div>
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className={`rounded-2xl border px-4 py-3 text-xs font-medium sm:text-sm ${palette.errorBox}`}
+                >
+                  {error}
+                </div>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold shadow-lg transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.submitBtn}`}
               >
-                {error}
-              </div>
-            ) : null}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                  <span>Sellando tarjeta...</span>
-                </>
-              ) : (
-                <>
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>Enviar tarjeta al muro</span>
-                </>
-              )}
-            </button>
-          </form>
-        )}
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span>Sellando tarjeta...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4" aria-hidden="true" />
+                    <span>Enviar tarjeta al muro</span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

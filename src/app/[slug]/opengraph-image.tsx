@@ -1,13 +1,13 @@
 import { ImageResponse } from 'next/og';
 import { getBoardDetail } from '@/lib/boards';
-import { THEME_META } from '@/lib/constants';
+import { getNewYearBackdropDataUri, sanitizeOgText } from '@/lib/og-backdrop';
 import type { BoardTheme } from '@/lib/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const size = {
-  width: 1200,
-  height: 630,
+  width: 405,
+  height: 720,
 };
 export const contentType = 'image/png';
 
@@ -15,71 +15,51 @@ interface OgProps {
   params: Promise<{ slug: string }>;
 }
 
-const OG_PALETTE: Record<
+const OG_THEME_TINT: Record<
   BoardTheme,
   {
-    bgFrom: string;
-    bgTo: string;
+    scrim: string;
     border: string;
-    text: string;
-    muted: string;
     accent: string;
     pillBg: string;
   }
 > = {
   'gold-night': {
-    bgFrom: '#080c17',
-    bgTo: '#241c0d',
-    border: 'rgba(245, 196, 81, 0.45)',
-    text: '#fffbeb',
-    muted: 'rgba(254, 243, 199, 0.78)',
-    accent: '#f5c451',
-    pillBg: 'rgba(245, 196, 81, 0.16)',
+    scrim:
+      'linear-gradient(180deg, rgba(6,10,22,0.88) 0%, rgba(10,14,28,0.68) 46%, rgba(8,12,24,0.38) 76%, rgba(6,9,18,0.86) 100%)',
+    border: 'rgba(245, 196, 81, 0.6)',
+    accent: '#fde68a',
+    pillBg: 'rgba(245, 196, 81, 0.18)',
   },
   'midnight-blue': {
-    bgFrom: '#061126',
-    bgTo: '#1e3a5f',
-    border: 'rgba(147, 197, 253, 0.45)',
-    text: '#f0f9ff',
-    muted: 'rgba(224, 242, 254, 0.78)',
-    accent: '#93c5fd',
-    pillBg: 'rgba(147, 197, 253, 0.16)',
+    scrim:
+      'linear-gradient(180deg, rgba(4,14,38,0.9) 0%, rgba(8,24,58,0.7) 46%, rgba(7,20,46,0.42) 76%, rgba(4,12,30,0.88) 100%)',
+    border: 'rgba(147, 197, 253, 0.6)',
+    accent: '#bae6fd',
+    pillBg: 'rgba(147, 197, 253, 0.2)',
   },
   'warm-spark': {
-    bgFrom: '#170910',
-    bgTo: '#471d14',
-    border: 'rgba(251, 146, 60, 0.45)',
-    text: '#fff7ed',
-    muted: 'rgba(255, 237, 213, 0.8)',
-    accent: '#fb923c',
-    pillBg: 'rgba(251, 146, 60, 0.16)',
+    scrim:
+      'linear-gradient(180deg, rgba(28,8,16,0.9) 0%, rgba(44,14,24,0.7) 46%, rgba(36,12,18,0.42) 76%, rgba(22,6,12,0.88) 100%)',
+    border: 'rgba(251, 146, 60, 0.6)',
+    accent: '#fed7aa',
+    pillBg: 'rgba(251, 146, 60, 0.2)',
   },
   'minimal-white': {
-    bgFrom: '#fcfaf5',
-    bgTo: '#eadec5',
-    border: 'rgba(180, 83, 9, 0.35)',
-    text: '#1c1917',
-    muted: 'rgba(41, 37, 36, 0.76)',
-    accent: '#b45309',
-    pillBg: 'rgba(180, 83, 9, 0.12)',
+    scrim:
+      'linear-gradient(180deg, rgba(16,14,12,0.86) 0%, rgba(28,24,18,0.68) 46%, rgba(20,16,12,0.4) 76%, rgba(12,10,8,0.86) 100%)',
+    border: 'rgba(253, 230, 138, 0.65)',
+    accent: '#fef3c7',
+    pillBg: 'rgba(253, 230, 138, 0.2)',
   },
 };
-
-function sanitizeOgText(text: string, fallback: string): string {
-  const cleaned = text
-    .replace(/[^\p{L}\p{N}\p{P}\p{Z}]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned || fallback;
-}
 
 export default async function Image({ params }: OgProps) {
   const { slug } = await params;
 
-  let boardTitle = 'Mural de Tarjetas de Fin de Año';
+  let boardTitle = 'Tu amigo';
   let themeId: BoardTheme = 'gold-night';
   let cardCount = 0;
-  let isUnlocked = false;
   let found = false;
 
   try {
@@ -87,26 +67,20 @@ export default async function Image({ params }: OgProps) {
     if (board) {
       found = true;
       boardTitle = board.title;
-      themeId = board.theme in OG_PALETTE ? board.theme : 'gold-night';
+      themeId = board.theme in OG_THEME_TINT ? board.theme : 'gold-night';
       cardCount = board.cardCount;
-      isUnlocked = board.isUnlocked;
     }
   } catch {
     found = false;
   }
 
-  const palette = OG_PALETTE[themeId];
-  const safeBoardTitle = sanitizeOgText(boardTitle, 'Mural de Fin de Año');
-  const themeLabel = THEME_META[themeId]?.label ?? 'Noche Dorada';
+  const palette = OG_THEME_TINT[themeId];
+  const safeName = sanitizeOgText(boardTitle, 'Tu amigo');
+  const backdropUri = getNewYearBackdropDataUri();
   const countText =
     cardCount === 1
-      ? '1 tarjeta guardada'
-      : `${cardCount} tarjetas guardadas`;
-  const ctaText = !found
-    ? 'Crea tu cápsula de Fin de Año 2026 - 2027'
-    : isUnlocked
-      ? '¡Cápsula abierta! Entra a leer los deseos'
-      : 'Déjame tu tarjeta sellada antes de medianoche';
+      ? '1 tarjeta recibida'
+      : `${cardCount} tarjetas recibidas`;
 
   return new ImageResponse(
     (
@@ -117,58 +91,95 @@ export default async function Image({ params }: OgProps) {
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '54px 64px',
-          background: `linear-gradient(135deg, ${palette.bgFrom} 0%, ${palette.bgTo} 100%)`,
-          color: palette.text,
-          fontFamily: 'Georgia, serif',
           position: 'relative',
+          background: 'linear-gradient(180deg, #070b16 0%, #11182c 55%, #1d150b 100%)',
+          color: '#fffbeb',
+          fontFamily: 'sans-serif',
+          overflow: 'hidden',
         }}
       >
-        {/* Outer frame */}
+        {/* Full-bleed vertical New Year illustration */}
+        {backdropUri ? (
+          <img
+            src={backdropUri}
+            alt=""
+            width={405}
+            height={720}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+            }}
+          />
+        ) : null}
+
+        {/* Theme atmospheric scrim */}
         <div
           style={{
             position: 'absolute',
-            top: '24px',
-            left: '24px',
-            right: '24px',
-            bottom: '24px',
-            border: `2px solid ${palette.border}`,
-            borderRadius: '28px',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: 'flex',
+            background: palette.scrim,
+          }}
+        />
+
+        {/* Festive frame */}
+        <div
+          style={{
+            position: 'absolute',
+            top: '14px',
+            left: '14px',
+            right: '14px',
+            bottom: '14px',
+            borderRadius: '18px',
+            border: `1.5px solid ${palette.border}`,
             display: 'flex',
           }}
         />
 
-        {/* Header Row */}
+        {/* Foreground layout */}
         <div
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            position: 'relative',
             width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '36px 28px 32px',
+            textAlign: 'center',
           }}
         >
+          {/* Top badge */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
-              padding: '10px 22px',
+              gap: '7px',
+              padding: '7px 14px',
               borderRadius: '999px',
               background: palette.pillBg,
               border: `1px solid ${palette.border}`,
-              fontSize: '22px',
-              fontFamily: 'sans-serif',
-              fontWeight: 700,
               color: palette.accent,
+              fontSize: '12px',
+              fontWeight: 700,
+              letterSpacing: '0.9px',
             }}
           >
             <svg
-              width="20"
-              height="20"
+              width="13"
+              height="13"
               viewBox="0 0 24 24"
               fill="none"
               stroke={palette.accent}
-              strokeWidth="2"
+              strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
             >
@@ -177,106 +188,121 @@ export default async function Image({ params }: OgProps) {
             <span>TARJETAS DE FIN DE AÑO · 2026 - 2027</span>
           </div>
 
+          {/* Center Invitation */}
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
-              fontSize: '22px',
-              fontFamily: 'sans-serif',
-              color: palette.muted,
-            }}
-          >
-            {themeLabel}
-          </div>
-        </div>
-
-        {/* Center Title */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'flex-start',
-            justifyContent: 'center',
-            gap: '20px',
-            paddingRight: '40px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              fontSize: safeBoardTitle.length > 42 ? '52px' : '64px',
-              fontWeight: 700,
-              lineHeight: 1.12,
-              color: palette.text,
-            }}
-          >
-            {safeBoardTitle}
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              fontSize: '28px',
-              fontFamily: 'sans-serif',
-              color: palette.muted,
-            }}
-          >
-            {ctaText}
-          </div>
-        </div>
-
-        {/* Footer Row */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            width: '100%',
-            borderTop: `1px solid ${palette.border}`,
-            paddingTop: '24px',
-            fontFamily: 'sans-serif',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
               gap: '12px',
-              fontSize: '24px',
-              fontWeight: 700,
-              color: palette.accent,
+              marginTop: '-88px',
+              width: '100%',
             }}
           >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={palette.accent}
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                textAlign: 'center',
+                fontSize: '18px',
+                fontWeight: 800,
+                letterSpacing: '1.5px',
+                color: palette.accent,
+              }}
             >
-              <rect x="2" y="4" width="20" height="16" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-            </svg>
-            <span>{found ? countText : 'Cápsula infinita de Fin de Año'}</span>
+              {found ? 'DÉJALE UN MENSAJE A' : 'CREA TU MURO DE'}
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                textAlign: 'center',
+                fontSize: safeName.length > 26 ? '30px' : safeName.length > 16 ? '36px' : '42px',
+                fontWeight: 800,
+                lineHeight: 1.06,
+                color: '#ffffff',
+                textShadow: '0 4px 18px rgba(0,0,0,0.75)',
+                maxWidth: '340px',
+              }}
+            >
+              {found ? safeName.toUpperCase() : 'FIN DE AÑO 2026'}
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                textAlign: 'center',
+                fontSize: '15px',
+                lineHeight: 1.38,
+                color: '#fef3c7',
+                maxWidth: '320px',
+                marginTop: '2px',
+              }}
+            >
+              {found
+                ? 'Escribe un deseo o recuerdo especial. Solo podrá leerlo el 31 de diciembre a medianoche.'
+                : 'Recibe mensajes privados de Fin de Año para abrir el 31 de diciembre.'}
+            </div>
+
+            {/* Count pill */}
+            {found ? (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  marginTop: '6px',
+                  padding: '9px 18px',
+                  borderRadius: '999px',
+                  background: 'linear-gradient(90deg, #fbbf24 0%, #fde68a 50%, #f59e0b 100%)',
+                  color: '#090d16',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#090d16"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="2" y="4" width="20" height="16" rx="2" />
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                </svg>
+                <span>{countText} · Toca para escribir</span>
+              </div>
+            ) : null}
           </div>
 
+          {/* Bottom URL */}
           <div
             style={{
               display: 'flex',
-              fontSize: '22px',
-              color: palette.muted,
+              padding: '7px 16px',
+              borderRadius: '999px',
+              background: 'rgba(6, 10, 22, 0.82)',
+              border: `1px solid ${palette.border}`,
+              color: palette.accent,
+              fontSize: '13px',
+              fontWeight: 700,
             }}
           >
-            Hecho por José Herrera
+            https://fin2026-2027.vercel.app/
           </div>
         </div>
       </div>
     ),
     {
       ...size,
+      headers: {
+        'Cache-Control': 'public, max-age=60, s-maxage=60, stale-while-revalidate=300',
+      },
     }
   );
 }

@@ -6,12 +6,19 @@ import {
   Clock,
   Coffee,
   Heart,
+  Image as ImageIcon,
   KeyRound,
+  Loader2,
   Send,
   Sparkles,
   Wand2,
 } from 'lucide-react';
+import {
+  CANONICAL_APP_URL,
+  renderHomeStatusInvitePngBlob,
+} from '@/lib/card-export';
 import { THEME_META } from '@/lib/constants';
+import { shareOrDownloadImageBlob } from '@/lib/share-image';
 import type { BoardTheme } from '@/lib/types';
 import { AuthorFooter } from './AuthorFooter';
 import { CafeModal } from './CafeModal';
@@ -136,9 +143,9 @@ const STEPS = [
   },
   {
     number: '03',
-    title: 'Ábranlas el 31 de diciembre y compártelas',
+    title: 'Ábrelas solo tú el 31 de diciembre y publícalas',
     description:
-      'Todas se revelan a medianoche (o entra antes con «Este es mi mural») y sube tus favoritas a tus Estados de WhatsApp.',
+      'Tus mensajes son 100% privados: nadie más los puede leer. El 31 a las 00:00 ábrelos con tu clave y compártelos como hoja escrita en tus Estados de WhatsApp.',
     icon: Clock,
   },
 ] as const;
@@ -147,6 +154,33 @@ export function HomeClient() {
   const [theme, setTheme] = useState<BoardTheme>('gold-night');
   const [cafeOpen, setCafeOpen] = useState(false);
   const [openBoardOpen, setOpenBoardOpen] = useState(false);
+  const [sharingHomeStatus, setSharingHomeStatus] = useState(false);
+  const [homeStatusNotice, setHomeStatusNotice] = useState<string | null>(null);
+
+  async function handleShareHomeStatus() {
+    setSharingHomeStatus(true);
+    setHomeStatusNotice(null);
+    try {
+      const blob = await renderHomeStatusInvitePngBlob();
+      const outcome = await shareOrDownloadImageBlob(
+        blob,
+        'tarjetas-fin-2026-estado.png',
+        {
+          title: 'Crea tu Muro de Mensajes de Fin de Año',
+          text: `✨ Crea tu muro de mensajes de Fin de Año gratis en ${CANONICAL_APP_URL}`,
+        }
+      );
+      if (outcome === 'downloaded') {
+        setHomeStatusNotice(
+          '¡Imagen vertical 9:16 descargada! Súbela a tu Estado de WhatsApp.'
+        );
+      }
+    } catch {
+      setHomeStatusNotice('No se pudo generar la imagen vertical en este navegador.');
+    } finally {
+      setSharingHomeStatus(false);
+    }
+  }
 
   const meta = THEME_META[theme] ?? THEME_META['gold-night'];
   const tokens = getHomeThemeTokens(theme);
@@ -315,7 +349,28 @@ export function HomeClient() {
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
                 <span>Abrir mi mural</span>
               </button>
+              <button
+                type="button"
+                onClick={() => void handleShareHomeStatus()}
+                disabled={sharingHomeStatus}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-2xl border px-5 py-3 text-sm font-semibold transition disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${tokens.ctaSecondary}`}
+              >
+                {sharingHomeStatus ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                )}
+                <span>Imagen Estado 9:16</span>
+              </button>
             </div>
+            {homeStatusNotice ? (
+              <p
+                role="status"
+                className="mt-4 inline-block rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3.5 py-2 text-xs font-medium"
+              >
+                {homeStatusNotice}
+              </p>
+            ) : null}
           </div>
         </section>
       </div>

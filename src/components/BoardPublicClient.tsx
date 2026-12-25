@@ -13,6 +13,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Image as ImageIcon,
   Loader2,
   LogOut,
   Mail,
@@ -22,6 +23,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { renderBoardStatusInvitePngBlob } from '@/lib/card-export';
 import { THEME_META } from '@/lib/constants';
 import {
   getDeviceBoardsRawSnapshot,
@@ -29,6 +31,7 @@ import {
   saveDeviceBoard,
   subscribeDeviceBoards,
 } from '@/lib/device-boards';
+import { shareOrDownloadImageBlob } from '@/lib/share-image';
 import type {
   BoardCardItem,
   BoardDetailResponse,
@@ -82,6 +85,10 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
   const isOwnMural = board.isOwner || isDeviceOwner;
   const [refreshing, setRefreshing] = useState(false);
   const [togglingCardId, setTogglingCardId] = useState<string | null>(null);
+  const [sharingInviteStatus, setSharingInviteStatus] = useState(false);
+  const [inviteStatusNotice, setInviteStatusNotice] = useState<string | null>(
+    null
+  );
 
   const themeMeta = THEME_META[board.theme] ?? THEME_META['gold-night'];
   const isLight = themeMeta.isLight;
@@ -238,6 +245,35 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
     }));
   }
 
+  async function handleShareBoardStatusImage() {
+    setSharingInviteStatus(true);
+    setInviteStatusNotice(null);
+    try {
+      const blob = await renderBoardStatusInvitePngBlob(
+        board.title,
+        board.slug,
+        board.theme
+      );
+      const outcome = await shareOrDownloadImageBlob(
+        blob,
+        `estado-mural-${board.slug}.png`,
+        {
+          title: `Déjale un mensaje a ${board.title}`,
+          text: `✨ Déjame una tarjeta de Fin de Año:\n${shareUrl}`,
+        }
+      );
+      if (outcome === 'downloaded') {
+        setInviteStatusNotice(
+          '¡Imagen vertical 9:16 descargada! Súbela a tu Estado de WhatsApp y pega tu enlace.'
+        );
+      }
+    } catch {
+      setInviteStatusNotice('No pudimos generar la imagen vertical en este navegador.');
+    } finally {
+      setSharingInviteStatus(false);
+    }
+  }
+
   const shareUrl =
     mounted && typeof window !== 'undefined'
       ? `${window.location.origin}/${board.slug}`
@@ -317,8 +353,10 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
                 {visibleCount} {visibleCount === 1 ? 'visible' : 'visibles'} ·{' '}
                 {hiddenCount} {hiddenCount === 1 ? 'oculta' : 'ocultas'}
               </span>
-              <span className="hidden opacity-75 sm:inline">
-                (Toca cualquier tarjeta para leerla, ocultarla o compartirla en WhatsApp)
+              <span className="hidden opacity-85 sm:inline">
+                {board.isUnlocked
+                  ? '(¡Cápsula abierta solo para ti! Toca cualquier tarjeta para leerla y compartirla en WhatsApp)'
+                  : '(Tus mensajes están sellados hasta el 31 de diciembre a las 00:00 · Solo tú podrás leerlos)'}
               </span>
             </div>
 
@@ -389,6 +427,7 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
             <CountdownClock
               unlockAt={board.unlockAt}
               isUnlocked={board.isUnlocked}
+              isOwner={board.isOwner}
               isLight={isLight}
               onUnlocked={() => void refreshBoard()}
             />
@@ -425,6 +464,24 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               <span>WhatsApp</span>
             </a>
 
+            <button
+              type="button"
+              onClick={() => void handleShareBoardStatusImage()}
+              disabled={sharingInviteStatus}
+              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                isLight
+                  ? 'border-amber-900/20 bg-white/85 text-stone-900 hover:bg-amber-50'
+                  : 'border-white/15 bg-white/10 text-amber-50 hover:bg-white/15'
+              }`}
+            >
+              {sharingInviteStatus ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <ImageIcon className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>Imagen Estado 9:16</span>
+            </button>
+
             {!board.isOwner ? (
               <button
                 type="button"
@@ -443,6 +500,19 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               </button>
             ) : null}
           </div>
+
+          {inviteStatusNotice ? (
+            <p
+              role="status"
+              className={`mt-3 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                isLight
+                  ? 'border-emerald-700/25 bg-emerald-50 text-emerald-950'
+                  : 'border-emerald-400/35 bg-emerald-950/55 text-emerald-100'
+              }`}
+            >
+              {inviteStatusNotice}
+            </p>
+          ) : null}
         </section>
 
         {/* Infinite Card Wall */}
@@ -627,6 +697,7 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
       {!isOwnMural ? (
         <LeaveCardModal
           slug={board.slug}
+          boardTitle={board.title}
           isOpen={leaveOpen}
           isUnlocked={board.isUnlocked}
           onClose={() => setLeaveOpen(false)}
