@@ -50,7 +50,8 @@ openssl rand -hex 32   # Para CRON_SECRET
    - `CODE_SALT` = Primer secreto generado con `openssl rand -hex 32`
    - `APP_BASE_URL` = Dominio público final (ej. `https://fin2026-2027.vercel.app`, sin `/` final)
    - `CRON_SECRET` = Segundo secreto generado con `openssl rand -hex 32`
-3. Verifica que **Build Command** sea `npm run build` y **Node.js Version** sea `20.x` o `22.x`.
+3. Verifica que **Framework Preset** sea **Next.js**, deja **Build Command** y **Output Directory** con los valores por defecto (sin overrides a `public`) y usa **Node.js Version** `20.x` o `22.x`.
+   *(Si conectaste el repositorio cuando solo tenía `README.md`, Vercel pudo dejar guardado `Other` y pedir una carpeta `public`; cámbialo a `Next.js` en **Settings → Build and Deployment** aunque [`vercel.json`](./vercel.json) ya incluye `"framework": "nextjs"`.)*
 4. Ejecuta el despliegue (`git push` o `vercel --prod`).
 
 ---
