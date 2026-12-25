@@ -169,6 +169,53 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
     assert.ok(cardExportSource.includes('renderHomeStatusInvitePngBlob'));
   });
 
+  it('verifies GPU-only 3D fold-and-send & envelope-reveal animations with reduced-motion fallback', () => {
+    const cssSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/app/globals.css'),
+      'utf8'
+    );
+    assert.ok(cssSource.includes('perspective: 1100px'));
+    assert.ok(cssSource.includes('transform-style: preserve-3d'));
+    assert.ok(cssSource.includes('backface-visibility: hidden'));
+    assert.ok(cssSource.includes('rotateX(-175deg)'));
+    assert.ok(cssSource.includes('rotateX(180deg)'));
+    assert.ok(cssSource.includes('cubic-bezier(0.22, 1, 0.36, 1)'));
+    assert.ok(cssSource.includes('prefers-reduced-motion: reduce'));
+    assert.ok(cssSource.includes('150ms'));
+
+    const leaveSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/LeaveCardModal.tsx'),
+      'utf8'
+    );
+    assert.ok(leaveSource.includes("'idle' | 'folding' | 'sent'"));
+    assert.ok(leaveSource.includes('card3d-stage'));
+    assert.ok(leaveSource.includes('card3d-folding-flap'));
+    assert.ok(leaveSource.includes('card3d-folding-body'));
+    assert.ok(leaveSource.includes('usePrefersReducedMotion'));
+
+    const envelopeSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/EnvelopeCard3D.tsx'),
+      'utf8'
+    );
+    assert.ok(envelopeSource.includes("'sealed' | 'opening' | 'revealed'"));
+    assert.ok(envelopeSource.includes('envelope3d-stage'));
+    assert.ok(envelopeSource.includes('envelope3d-flap-opening'));
+    assert.ok(envelopeSource.includes('envelope3d-card-emerging'));
+    assert.ok(envelopeSource.includes('envelope3d-gold-reveal'));
+    assert.ok(envelopeSource.includes('MAX_STAGGER_SPREAD_MS'));
+    assert.ok(envelopeSource.includes('preventScroll: true'));
+
+    for (const rel of [
+      'src/components/OwnerPortalClient.tsx',
+      'src/components/OpenMyBoardModal.tsx',
+      'src/components/InfiniteCardWall.tsx',
+    ]) {
+      const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      assert.ok(src.includes('EnvelopeCard3D'), `${rel} should use EnvelopeCard3D`);
+      assert.ok(src.includes('Abrir todas'), `${rel} should support Abrir todas`);
+    }
+  });
+
   it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {
     const srcFiles = collectFilesRecursive(path.join(ROOT_DIR, 'src'));
     const scriptFiles = collectFilesRecursive(path.join(ROOT_DIR, 'scripts'));

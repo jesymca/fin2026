@@ -11,6 +11,8 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  Mail,
+  MailOpen,
   RefreshCw,
   Share2,
   ShieldAlert,
@@ -41,6 +43,10 @@ import type {
 } from '@/lib/types';
 import { CopyButton } from './CopyButton';
 import { CountdownClock } from './CountdownClock';
+import {
+  EnvelopeCard3D,
+  useEnvelopeRevealController,
+} from './EnvelopeCard3D';
 
 interface OwnerPortalClientProps {
   initialSlug?: string;
@@ -97,6 +103,8 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     null
   );
   const [actionError, setActionError] = useState<string | null>(null);
+  const { lastInteractiveId, getStage, openSingle, openAll, closeAll } =
+    useEnvelopeRevealController();
 
   async function fetchOwnerBoard(slug: string, code: string) {
     const response = await fetch(`/api/boards/${encodeURIComponent(slug)}`, {
@@ -263,6 +271,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
   }
 
   function handleLockOut() {
+    closeAll();
     setBoard(null);
     setOwnerCode('');
     setCodeInput('');
@@ -452,6 +461,13 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     if (filter === 'hidden') return Boolean(card.isHidden);
     return true;
   });
+  const openableIds = board.isUnlocked
+    ? filteredCards.filter((c) => Boolean(c.message)).map((c) => c.id)
+    : [];
+  const sealedOpenableCount = openableIds.filter(
+    (id) => getStage(id) === 'sealed'
+  ).length;
+  const anyRevealed = openableIds.some((id) => getStage(id) !== 'sealed');
 
   const shareUrl =
     mounted && typeof window !== 'undefined'
@@ -551,6 +567,28 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            {board.isUnlocked && openableIds.length > 0 ? (
+              sealedOpenableCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => openAll(openableIds)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-3.5 py-1 text-xs font-bold text-slate-950 shadow-sm transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                >
+                  <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Abrir todas ({sealedOpenableCount})</span>
+                </button>
+              ) : anyRevealed ? (
+                <button
+                  type="button"
+                  onClick={closeAll}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-400/15 px-3 py-1 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                >
+                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Cerrar sobres</span>
+                </button>
+              ) : null
+            ) : null}
+
             <button
               type="button"
               onClick={() => setFilter('all')}
@@ -650,7 +688,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             {filteredCards.map((card) => {
               const meta = CARD_STYLE_META[card.style] ?? CARD_STYLE_META.classic;
               const senderLabel = card.senderName?.trim() || ANONYMOUS_SENDER_LABEL;
@@ -658,6 +696,77 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
               const isExporting = Boolean(exportingIds[card.id]);
               const isSharingStatus = Boolean(sharingStatusIds[card.id]);
               const canReadCard = board.isUnlocked && Boolean(card.message);
+
+              if (canReadCard) {
+                return (
+                  <EnvelopeCard3D
+                    key={card.id}
+                    card={card}
+                    stage={getStage(card.id)}
+                    formattedDate={formatDate(card.createdAt)}
+                    shouldFocusOnReveal={lastInteractiveId === card.id}
+                    onOpen={() => openSingle(card.id, true)}
+                    actions={
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleShareWhatsAppStatus(card)}
+                          disabled={isSharingStatus}
+                          className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                        >
+                          {isSharingStatus ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>Estado de WhatsApp</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadPng(card)}
+                          disabled={isExporting}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                        >
+                          {isExporting ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>Descargar PNG</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleVisibility(card)}
+                          disabled={isToggling}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                        >
+                          {isToggling ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : card.isHidden ? (
+                            <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          <span>
+                            {card.isHidden ? 'Mostrar sobre' : 'Ocultar sobre'}
+                          </span>
+                        </button>
+                      </div>
+                    }
+                  />
+                );
+              }
 
               return (
                 <article
@@ -691,21 +800,15 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                       </div>
                     </div>
 
-                    {canReadCard ? (
-                      <p className="font-display mt-4 text-base leading-relaxed whitespace-pre-wrap break-words">
-                        {card.message}
+                    <div className="mt-4 flex items-center gap-3 rounded-xl border border-current/20 bg-black/20 px-3.5 py-4">
+                      <Lock
+                        className="h-4 w-4 shrink-0 opacity-85"
+                        aria-hidden="true"
+                      />
+                      <p className="text-xs leading-relaxed opacity-85 sm:text-sm">
+                        Mensaje sellado hasta el 31 de diciembre a las 00:00.
                       </p>
-                    ) : (
-                      <div className="mt-4 flex items-center gap-3 rounded-xl border border-current/20 bg-black/20 px-3.5 py-4">
-                        <Lock
-                          className="h-4 w-4 shrink-0 opacity-85"
-                          aria-hidden="true"
-                        />
-                        <p className="text-xs leading-relaxed opacity-85 sm:text-sm">
-                          Mensaje sellado hasta el 31 de diciembre a las 00:00.
-                        </p>
-                      </div>
-                    )}
+                    </div>
                   </div>
 
                   <div className="mt-5 border-t border-current/15 pt-3.5">
@@ -715,45 +818,11 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                     </div>
 
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {canReadCard ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleShareWhatsAppStatus(card)}
-                            disabled={isSharingStatus}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-                          >
-                            {isSharingStatus ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>Estado de WhatsApp</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDownloadPng(card)}
-                            disabled={isExporting}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
-                          >
-                            {isExporting ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>Descargar PNG</span>
-                          </button>
-                        </>
-                      ) : null}
-
                       <button
                         type="button"
                         onClick={() => handleToggleVisibility(card)}
                         disabled={isToggling}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
-                          canReadCard ? '' : 'w-full'
-                        }`}
+                        className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
                       >
                         {isToggling ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />

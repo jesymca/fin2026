@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   Calendar,
@@ -87,7 +88,7 @@ export function CardModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [card, onClose]);
 
-  if (!card) {
+  if (!card || typeof document === 'undefined') {
     return null;
   }
 
@@ -179,20 +180,28 @@ export function CardModal({
   const activeError =
     exportError?.cardId === card.id ? exportError.message : null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="card-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
+      className="card3d-stage fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
       onClick={onClose}
     >
       <div
-        className={`relative max-h-[86dvh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${
+        key={card.id}
+        className={`card-modal-emerge relative max-h-[86dvh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${
           canReadMessage ? meta.surfaceClass : meta.envelopeClass
         }`}
         onClick={(event) => event.stopPropagation()}
       >
+        {canReadMessage ? (
+          <div
+            aria-hidden="true"
+            className="envelope3d-gold-reveal pointer-events-none absolute inset-0 rounded-3xl border-2 border-amber-300/75"
+          />
+        ) : null}
+
         {/* Subtle decorative inner frame */}
         <div
           aria-hidden="true"
@@ -406,6 +415,7 @@ export function CardModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

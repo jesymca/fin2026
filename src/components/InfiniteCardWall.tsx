@@ -6,16 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import {
   Compass,
   LayoutGrid,
   Lock,
+  Mail,
+  MailOpen,
   Orbit,
   Pause,
   Play,
   Plus,
+  Share2,
   Sparkles,
   ZoomIn,
   ZoomOut,
@@ -26,6 +28,11 @@ import {
   THEME_META,
 } from '@/lib/constants';
 import type { BoardCardItem, BoardTheme } from '@/lib/types';
+import { usePrefersReducedMotion } from '@/lib/use-reduced-motion';
+import {
+  EnvelopeCard3D,
+  useEnvelopeRevealController,
+} from './EnvelopeCard3D';
 
 interface InfiniteCardWallProps {
   cards: BoardCardItem[];
@@ -49,30 +56,6 @@ interface CardNodeLayout {
 
 const MIN_ZOOM = 0.65;
 const MAX_ZOOM = 1.45;
-
-function subscribeReducedMotion(callback: () => void) {
-  if (typeof window === 'undefined') {
-    return () => {};
-  }
-  const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
-  mql.addEventListener('change', callback);
-  return () => mql.removeEventListener('change', callback);
-}
-
-function getReducedMotionSnapshot() {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-function usePrefersReducedMotion() {
-  return useSyncExternalStore(
-    subscribeReducedMotion,
-    getReducedMotionSnapshot,
-    () => false
-  );
-}
 
 function hashId(input: string): number {
   let hash = 2166136261;
@@ -154,6 +137,19 @@ export function InfiniteCardWall({
   const themeMeta = THEME_META[theme] ?? THEME_META['gold-night'];
   const isLight = themeMeta.isLight;
   const canRevealContent = isUnlocked && isOwner;
+  const { lastInteractiveId, getStage, openSingle, openAll, closeAll } =
+    useEnvelopeRevealController();
+  const openableIds = useMemo(
+    () =>
+      canRevealContent
+        ? cards.filter((c) => Boolean(c.message)).map((c) => c.id)
+        : [],
+    [canRevealContent, cards]
+  );
+  const sealedOpenableCount = openableIds.filter(
+    (id) => getStage(id) === 'sealed'
+  ).length;
+  const anyRevealed = openableIds.some((id) => getStage(id) !== 'sealed');
 
   const layouts = useMemo(() => computeConstellationLayout(cards), [cards]);
 
@@ -404,6 +400,16 @@ export function InfiniteCardWall({
     if (justDraggedRef.current) {
       return;
     }
+    if (canRevealContent && card.message) {
+      const stage = getStage(card.id);
+      if (stage === 'sealed') {
+        openSingle(card.id, false);
+        return;
+      }
+      if (stage === 'opening') {
+        return;
+      }
+    }
     onSelectCard(card);
   }
 
@@ -470,11 +476,129 @@ export function InfiniteCardWall({
       );
     }
 
+    // Unlocked & owner: 3D envelope opening directly inside the floating node
+    const stage = getStage(card.id);
+    const isSnow = card.style === 'snow';
+
+    if (stage !== 'revealed') {
+      const isOpening = stage === 'opening';
+      return (
+        <div className="envelope3d-stage relative h-full w-full">
+          <div className="envelope3d-preserve relative h-full w-full">
+            <div
+              className={`envelope3d-preserve relative flex h-full w-full flex-col justify-between rounded-2xl border p-4 text-left shadow-lg transition group-hover:shadow-xl ${meta.envelopeClass} ${
+                isOpening ? 'envelope3d-pocket-opening' : ''
+              }`}
+            >
+              {/* 3D Triangular Top Flap */}
+              <div
+                aria-hidden="true"
+                className={`envelope3d-flap pointer-events-none absolute top-0 right-0 left-0 z-20 h-[55%] ${
+                  isOpening ? 'envelope3d-flap-opening' : ''
+                }`}
+              >
+                <div
+                  className={`envelope3d-backface envelope3d-flap-front envelope3d-flap-clip absolute inset-0 rounded-t-2xl ${
+                    isSnow
+                      ? 'bg-gradient-to-b from-amber-100/95 via-amber-50/90 to-amber-200/75'
+                      : 'bg-gradient-to-b from-white/14 via-white/6 to-black/25'
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 240 90"
+                    preserveAspectRatio="none"
+                    className="h-full w-full opacity-55"
+                  >
+                    <path
+                      d="M2,2 L120,86 L238,2"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    />
+                  </svg>
+                </div>
+                <div
+                  className={`envelope3d-backface envelope3d-flap-back envelope3d-flap-clip absolute inset-0 rounded-t-2xl ${
+                    isSnow
+                      ? 'bg-gradient-to-b from-amber-200/90 to-stone-100/95'
+                      : 'bg-gradient-to-b from-amber-300/28 via-amber-200/14 to-slate-900/70'
+                  }`}
+                />
+              </div>
+
+              {/* Wax Seal */}
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-[52%] left-1/2 z-30 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-amber-200/85 bg-gradient-to-br from-amber-400 via-amber-500 to-rose-700 text-slate-950 shadow-md transition-transform duration-300 group-hover:scale-110 ${
+                  isOpening ? 'envelope3d-seal-opening' : ''
+                }`}
+              >
+                <MailOpen className="h-4 w-4" />
+              </span>
+
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-current/20 bg-black/20 px-2 py-0.5 text-[10px] font-semibold">
+                  <span
+                    className={`h-2 w-2 rounded-full ${meta.accentDot}`}
+                    aria-hidden="true"
+                  />
+                  <span>{meta.label}</span>
+                </span>
+                {card.isHidden ? (
+                  <span className="rounded-full border border-rose-300/45 bg-rose-950/80 px-2 py-0.5 text-[10px] font-bold text-rose-100">
+                    Oculta
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-amber-300/45 bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold">
+                    Abrir
+                  </span>
+                )}
+              </div>
+
+              <div className="relative z-10 mt-auto border-t border-current/15 pt-2">
+                <p className="font-display truncate text-sm font-semibold">
+                  De: {senderLabel}
+                </p>
+                <div className="mt-0.5 flex items-center justify-between text-[10px] opacity-80">
+                  <span>{formatShortDate(card.createdAt)}</span>
+                  <span className="font-semibold">
+                    {isOpening ? 'Abriendo...' : 'Toca para abrir'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {isOpening ? (
+              <div
+                aria-hidden="true"
+                className={`envelope3d-card-emerging pointer-events-none absolute inset-0 z-30 flex flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left shadow-xl ${meta.surfaceClass}`}
+              >
+                <p
+                  className={`font-display line-clamp-4 break-words leading-relaxed ${
+                    compact ? 'text-sm' : 'text-base'
+                  }`}
+                >
+                  {card.message ?? ''}
+                </p>
+                <span className="truncate border-t border-current/15 pt-2 text-xs font-semibold">
+                  — {senderLabel}
+                </span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left shadow-lg transition group-hover:shadow-xl ${meta.surfaceClass}`}
       >
-        <div className="flex items-center justify-between gap-2">
+        <div
+          aria-hidden="true"
+          className="envelope3d-gold-reveal pointer-events-none absolute inset-0 rounded-2xl border-2 border-amber-300/80"
+        />
+        <div className="relative flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${meta.accentDot}`}
@@ -495,17 +619,17 @@ export function InfiniteCardWall({
         </div>
 
         <p
-          className={`font-display mt-3 break-words leading-relaxed ${
+          className={`font-display relative mt-3 break-words leading-relaxed ${
             compact ? 'line-clamp-4 text-sm' : 'line-clamp-5 text-base'
           }`}
         >
           {card.message ?? ''}
         </p>
 
-        <div className="mt-4 flex items-center justify-between gap-2 border-t border-current/15 pt-2.5 text-xs">
+        <div className="relative mt-4 flex items-center justify-between gap-2 border-t border-current/15 pt-2.5 text-xs">
           <span className="truncate font-semibold">— {senderLabel}</span>
-          <span className="shrink-0 text-[11px] opacity-70">
-            {formatShortDate(card.createdAt)}
+          <span className="shrink-0 text-[10px] font-semibold opacity-75">
+            Ampliar · {formatShortDate(card.createdAt)}
           </span>
         </div>
       </div>
@@ -516,52 +640,80 @@ export function InfiniteCardWall({
     <section aria-label="Muro de tarjetas de Fin de Año" className="w-full">
       {/* Toolbar & View Switcher */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="tablist"
-          aria-label="Modo de visualización del muro"
-          className={`inline-flex rounded-2xl border p-1 ${
-            isLight
-              ? 'border-amber-900/20 bg-white/80'
-              : 'border-white/15 bg-white/5 backdrop-blur-sm'
-          }`}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'infinite'}
-            onClick={() => setViewMode('infinite')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
-              viewMode === 'infinite'
-                ? isLight
-                  ? 'bg-amber-900 text-amber-50 shadow-sm'
-                  : 'bg-amber-400 text-slate-950 shadow-sm'
-                : isLight
-                  ? 'text-stone-700 hover:bg-amber-100/60'
-                  : 'text-amber-100/80 hover:bg-white/10'
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="Modo de visualización del muro"
+            className={`inline-flex rounded-2xl border p-1 ${
+              isLight
+                ? 'border-amber-900/20 bg-white/80'
+                : 'border-white/15 bg-white/5 backdrop-blur-sm'
             }`}
           >
-            <Orbit className="h-4 w-4" aria-hidden="true" />
-            <span>Muro Infinito ✨</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'infinite'}
+              onClick={() => setViewMode('infinite')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
+                viewMode === 'infinite'
+                  ? isLight
+                    ? 'bg-amber-900 text-amber-50 shadow-sm'
+                    : 'bg-amber-400 text-slate-950 shadow-sm'
+                  : isLight
+                    ? 'text-stone-700 hover:bg-amber-100/60'
+                    : 'text-amber-100/80 hover:bg-white/10'
+              }`}
+            >
+              <Orbit className="h-4 w-4" aria-hidden="true" />
+              <span>Muro Infinito ✨</span>
+            </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={viewMode === 'grid'}
-            onClick={() => setViewMode('grid')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
-              viewMode === 'grid'
-                ? isLight
-                  ? 'bg-amber-900 text-amber-50 shadow-sm'
-                  : 'bg-amber-400 text-slate-950 shadow-sm'
-                : isLight
-                  ? 'text-stone-700 hover:bg-amber-100/60'
-                  : 'text-amber-100/80 hover:bg-white/10'
-            }`}
-          >
-            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
-            <span>Vista Cuadrícula 🗂️</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'grid'}
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
+                viewMode === 'grid'
+                  ? isLight
+                    ? 'bg-amber-900 text-amber-50 shadow-sm'
+                    : 'bg-amber-400 text-slate-950 shadow-sm'
+                  : isLight
+                    ? 'text-stone-700 hover:bg-amber-100/60'
+                    : 'text-amber-100/80 hover:bg-white/10'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+              <span>Vista Cuadrícula 🗂️</span>
+            </button>
+          </div>
+
+          {canRevealContent && openableIds.length > 0 ? (
+            sealedOpenableCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => openAll(openableIds)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 sm:text-sm"
+              >
+                <MailOpen className="h-4 w-4" aria-hidden="true" />
+                <span>Abrir todas ({sealedOpenableCount})</span>
+              </button>
+            ) : anyRevealed ? (
+              <button
+                type="button"
+                onClick={closeAll}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl border px-3.5 py-2 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:text-sm ${
+                  isLight
+                    ? 'border-amber-900/20 bg-white/85 text-amber-950 hover:bg-amber-50'
+                    : 'border-amber-300/35 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
+                }`}
+              >
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                <span>Cerrar sobres</span>
+              </button>
+            ) : null
+          ) : null}
         </div>
 
         {viewMode === 'infinite' ? (
@@ -816,17 +968,48 @@ export function InfiniteCardWall({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {cards.map((card) => (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => onSelectCard(card)}
-              className="group min-h-[190px] w-full cursor-pointer rounded-2xl text-left transition-transform hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-            >
-              {renderCardContent(card, false)}
-            </button>
-          ))}
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((card) => {
+            if (canRevealContent && card.message) {
+              return (
+                <EnvelopeCard3D
+                  key={card.id}
+                  card={card}
+                  stage={getStage(card.id)}
+                  formattedDate={formatShortDate(card.createdAt)}
+                  compact
+                  showVisibilityBadge={isOwner}
+                  shouldFocusOnReveal={lastInteractiveId === card.id}
+                  onOpen={() => openSingle(card.id, true)}
+                  onClickRevealed={() => onSelectCard(card)}
+                  actions={
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onSelectCard(card);
+                      }}
+                      className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+                    >
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Ampliar / Compartir en Estado</span>
+                    </button>
+                  }
+                />
+              );
+            }
+
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onSelectCard(card)}
+                className="group min-h-[190px] w-full cursor-pointer rounded-2xl text-left transition-transform hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                {renderCardContent(card, false)}
+              </button>
+            );
+          })}
         </div>
       )}
     </section>

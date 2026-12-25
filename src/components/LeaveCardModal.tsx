@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, Loader2, Mail, Send, Sparkles, X } from 'lucide-react';
 import {
   CARD_STYLE_META,
   MAX_MESSAGE_LENGTH,
@@ -14,6 +14,18 @@ import {
   type CardStyle,
   type CreateCardResponse,
 } from '@/lib/types';
+import { usePrefersReducedMotion } from '@/lib/use-reduced-motion';
+
+type SendStage = 'idle' | 'folding' | 'sent';
+
+const FOLD_ANIMATION_MS = 960;
+const REDUCED_FOLD_ANIMATION_MS = 160;
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
 
 interface LeaveCardModalProps {
   slug: string;
@@ -194,20 +206,32 @@ export function LeaveCardModal({
   const [message, setMessage] = useState('');
   const [style, setStyle] = useState<CardStyle>('classic');
   const [website, setWebsite] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [sendStage, setSendStage] = useState<SendStage>('idle');
   const [error, setError] = useState<string | null>(null);
   const [sentCard, setSentCard] = useState<BoardCardItem | null>(null);
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && sendStage !== 'folding') {
+        setSentCard(null);
+        setSendStage('idle');
+        setError(null);
         onClose();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, sendStage]);
 
   if (!isOpen || typeof document === 'undefined') {
     return null;
@@ -215,21 +239,31 @@ export function LeaveCardModal({
 
   const activeStyleMeta = CARD_STYLE_META[style] ?? CARD_STYLE_META.classic;
   const palette = CARD_COMPOSER_PALETTES[style] ?? CARD_COMPOSER_PALETTES.classic;
+  const isFolding = sendStage === 'folding';
 
   function resetForAnother() {
     setSentCard(null);
+    setSendStage('idle');
     setMessage('');
+    setSenderName('');
     setError(null);
   }
 
   function handleCloseModal() {
+    if (sendStage === 'folding') {
+      return;
+    }
     setSentCard(null);
+    setSendStage('idle');
     setError(null);
     onClose();
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (sendStage !== 'idle') {
+      return;
+    }
     setError(null);
 
     const trimmedMessage = message.trim();
@@ -238,7 +272,11 @@ export function LeaveCardModal({
       return;
     }
 
-    setSubmitting(true);
+    setSendStage('folding');
+    const animPromise = waitMs(
+      prefersReducedMotion ? REDUCED_FOLD_ANIMATION_MS : FOLD_ANIMATION_MS
+    );
+
     try {
       const response = await fetch('/api/cards', {
         method: 'POST',
@@ -259,6 +297,8 @@ export function LeaveCardModal({
         | null;
 
       if (!response.ok || !payload || !payload.card) {
+        if (!mountedRef.current) return;
+        setSendStage('idle');
         setError(
           payload?.error ??
             payload?.message ??
@@ -266,6 +306,10 @@ export function LeaveCardModal({
         );
         return;
       }
+
+      // Esperamos a que finalice la secuencia de plegado 3D (o fade reducido)
+      await animPromise;
+      if (!mountedRef.current) return;
 
       // Nunca adjuntamos el texto del mensaje al muro público: solo el propietario podrá leerlo.
       const newCard: BoardCardItem = {
@@ -276,11 +320,14 @@ export function LeaveCardModal({
       };
 
       onCardCreated(newCard);
+      setMessage('');
+      setSenderName('');
       setSentCard(newCard);
+      setSendStage('sent');
     } catch {
+      if (!mountedRef.current) return;
+      setSendStage('idle');
       setError('Error de red al enviar la tarjeta. Revisa tu conexión.');
-    } finally {
-      setSubmitting(false);
     }
   }
 
@@ -323,8 +370,9 @@ export function LeaveCardModal({
           <button
             type="button"
             onClick={handleCloseModal}
+            disabled={isFolding}
             aria-label="Cerrar formulario"
-            className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.closeBtn}`}
+            className={`inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border transition disabled:cursor-not-allowed disabled:opacity-45 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.closeBtn}`}
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -332,17 +380,17 @@ export function LeaveCardModal({
 
         {/* Scrollable Body */}
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-5 sm:p-7">
-          {sentCard ? (
-            <div className="flex flex-col items-center py-4 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300">
+          {sendStage === 'sent' && sentCard ? (
+            <div className="card3d-sent-enter flex flex-col items-center py-4 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300 shadow-lg shadow-emerald-500/15">
                 <CheckCircle2 className="h-7 w-7" aria-hidden="true" />
               </div>
               <h3 className="font-display mt-4 text-2xl font-semibold">
-                ¡Tarjeta guardada en la cápsula!
+                ¡Tarjeta sellada y enviada al muro!
               </h3>
               <p className={`mt-2 max-w-sm text-sm leading-relaxed ${palette.muted}`}>
                 {isUnlocked
-                  ? 'Tu tarjeta ya llegó al mural. Solo su propietario podrá leer tu mensaje con su clave privada.'
+                  ? 'Tu sobre ya llegó al mural. Solo su propietario podrá abrirlo y leer tu mensaje con su clave privada.'
                   : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre a medianoche (solo visible para el propietario).'}
               </p>
               <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
@@ -377,7 +425,11 @@ export function LeaveCardModal({
               />
 
               {/* Live Color Palette Picker first so user watches the sheet change in real time */}
-              <div>
+              <div
+                className={`transition-opacity duration-300 ${
+                  isFolding ? 'pointer-events-none opacity-45' : ''
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span
                     id="card-style-label"
@@ -402,9 +454,10 @@ export function LeaveCardModal({
                         key={styleId}
                         type="button"
                         role="radio"
+                        disabled={isFolding}
                         aria-checked={selected}
                         onClick={() => setStyle(styleId)}
-                        className={`cursor-pointer rounded-2xl border p-2.5 text-left transition-all duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
+                        className={`cursor-pointer rounded-2xl border p-2.5 text-left transition-all duration-300 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                           meta.surfaceClass
                         } ${
                           selected
@@ -430,79 +483,137 @@ export function LeaveCardModal({
                 </div>
               </div>
 
-              {/* Live Letter Sheet Composer Container */}
-              <div
-                className={`rounded-2xl border p-4 transition-colors duration-500 sm:p-5 ${palette.sheet}`}
-              >
+              {/* 3D Perspective Stage for Live Letter Sheet + Fold-and-Send Animation */}
+              <div className="card3d-stage relative">
                 <div
-                  className={`mb-4 flex items-center justify-between border-b pb-2.5 text-[11px] font-semibold tracking-wider uppercase ${palette.sheetLine} ${palette.muted}`}
+                  className={`card3d-preserve relative rounded-2xl border p-4 transition-colors duration-500 sm:p-5 ${
+                    palette.sheet
+                  } ${isFolding ? 'card3d-folding-body' : ''}`}
                 >
-                  <span>✦ Hoja de Fin de Año · 2026 — 2027</span>
-                  <span className="flex items-center gap-1.5">
-                    <span
-                      className={`h-2 w-2 rounded-full ${activeStyleMeta.accentDot}`}
-                      aria-hidden="true"
-                    />
-                    <span>{activeStyleMeta.label}</span>
-                  </span>
-                </div>
+                  {/* Inner letter fields */}
+                  <div className={isFolding ? 'card3d-folding-inner' : ''}>
+                    <div
+                      className={`mb-4 flex items-center justify-between border-b pb-2.5 text-[11px] font-semibold tracking-wider uppercase ${palette.sheetLine} ${palette.muted}`}
+                    >
+                      <span>✦ Hoja de Fin de Año · 2026 — 2027</span>
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 rounded-full ${activeStyleMeta.accentDot}`}
+                          aria-hidden="true"
+                        />
+                        <span>{activeStyleMeta.label}</span>
+                      </span>
+                    </div>
 
-                <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="card-message"
-                      className={`text-sm font-semibold ${palette.label}`}
-                    >
-                      Tu deseo para este Fin de Año
-                    </label>
-                    <span
-                      className={`font-mono text-xs ${
-                        message.length >= MAX_MESSAGE_LENGTH - 25
-                          ? palette.counterWarn
-                          : palette.counter
-                      }`}
-                    >
-                      {message.length} / {MAX_MESSAGE_LENGTH}
-                    </span>
-                  </div>
-                  <textarea
-                    id="card-message"
-                    name="message"
-                    required
-                    rows={4}
-                    maxLength={MAX_MESSAGE_LENGTH}
-                    value={message}
-                    onChange={(event) => {
-                      setMessage(event.target.value);
-                      if (error) setError(null);
-                    }}
-                    placeholder="Escribe un agradecimiento, un recuerdo especial o un deseo bonito para el 2027..."
-                    className={`font-display mt-2 w-full resize-y rounded-2xl border px-4 py-3 text-base leading-relaxed transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
-                  />
-                </div>
+                    <div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <label
+                          htmlFor="card-message"
+                          className={`text-sm font-semibold ${palette.label}`}
+                        >
+                          Tu deseo para este Fin de Año
+                        </label>
+                        <span
+                          className={`font-mono text-xs ${
+                            message.length >= MAX_MESSAGE_LENGTH - 25
+                              ? palette.counterWarn
+                              : palette.counter
+                          }`}
+                        >
+                          {message.length} / {MAX_MESSAGE_LENGTH}
+                        </span>
+                      </div>
+                      <textarea
+                        id="card-message"
+                        name="message"
+                        required
+                        disabled={isFolding}
+                        rows={4}
+                        maxLength={MAX_MESSAGE_LENGTH}
+                        value={message}
+                        onChange={(event) => {
+                          setMessage(event.target.value);
+                          if (error) setError(null);
+                        }}
+                        placeholder="Escribe un agradecimiento, un recuerdo especial o un deseo bonito para el 2027..."
+                        className={`font-display mt-2 w-full resize-y rounded-2xl border px-4 py-3 text-base leading-relaxed transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
+                      />
+                    </div>
 
-                <div className="mt-4">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="card-sender"
-                      className={`text-sm font-semibold ${palette.label}`}
-                    >
-                      Tu firma
-                    </label>
-                    <span className={`font-mono text-xs ${palette.counter}`}>
-                      {senderName.length}/{MAX_SENDER_LENGTH}
-                    </span>
+                    <div className="mt-4">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <label
+                          htmlFor="card-sender"
+                          className={`text-sm font-semibold ${palette.label}`}
+                        >
+                          Tu firma
+                        </label>
+                        <span className={`font-mono text-xs ${palette.counter}`}>
+                          {senderName.length}/{MAX_SENDER_LENGTH}
+                        </span>
+                      </div>
+                      <input
+                        id="card-sender"
+                        name="senderName"
+                        type="text"
+                        disabled={isFolding}
+                        maxLength={MAX_SENDER_LENGTH}
+                        value={senderName}
+                        onChange={(event) => setSenderName(event.target.value)}
+                        placeholder="Para que sepa de quién es la tarjeta"
+                        className={`mt-1.5 w-full rounded-2xl border px-4 py-2.5 text-sm transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
+                      />
+                    </div>
                   </div>
-                  <input
-                    id="card-sender"
-                    name="senderName"
-                    type="text"
-                    maxLength={MAX_SENDER_LENGTH}
-                    value={senderName}
-                    onChange={(event) => setSenderName(event.target.value)}
-                    placeholder="Para que sepa de quién es la tarjeta"
-                    className={`mt-1.5 w-full rounded-2xl border px-4 py-2.5 text-sm transition-colors duration-300 focus:outline-none focus-visible:ring-2 ${palette.input}`}
-                  />
+
+                  {/* 3D Top Fold Flap Overlay (rendered strictly while folding) */}
+                  {isFolding ? (
+                    <>
+                      <div
+                        aria-hidden="true"
+                        className="card3d-folding-flap pointer-events-none absolute top-0 right-0 left-0 z-20 h-[52%]"
+                      >
+                        {/* Front face of upper half folding toward the viewer */}
+                        <div
+                          className={`card3d-backface card3d-folding-flap-front absolute inset-0 rounded-t-2xl border-b border-amber-300/35 ${
+                            palette.isLight
+                              ? 'bg-gradient-to-b from-amber-50/90 to-amber-100/80'
+                              : 'bg-gradient-to-b from-white/10 to-black/30 backdrop-blur-[2px]'
+                          }`}
+                        />
+
+                        {/* Back face of upper half (sealed envelope exterior, right-side-up) */}
+                        <div
+                          className={`card3d-backface card3d-folding-flap-back absolute inset-0 flex flex-col items-center justify-center overflow-hidden rounded-b-2xl border shadow-2xl ${activeStyleMeta.envelopeClass}`}
+                        >
+                          <svg
+                            viewBox="0 0 320 90"
+                            preserveAspectRatio="none"
+                            className="pointer-events-none absolute top-0 left-0 h-16 w-full opacity-40"
+                          >
+                            <path
+                              d="M0,0 L160,78 L320,0"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                            />
+                          </svg>
+                          <span className="relative flex h-11 w-11 items-center justify-center rounded-full border-2 border-amber-300/80 bg-gradient-to-br from-rose-700 to-rose-900 text-amber-100 shadow-lg">
+                            <Mail className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                          <span className="font-display relative mt-2 text-xs font-semibold tracking-wider uppercase opacity-90">
+                            ✦ Sobre sellado · 2026 — 2027
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Subtle golden rim glint as the letter seals */}
+                      <div
+                        aria-hidden="true"
+                        className="card3d-folding-glint pointer-events-none absolute -inset-0.5 z-30 rounded-2xl border-2 border-amber-300/85 bg-gradient-to-tr from-amber-400/15 via-transparent to-yellow-200/20"
+                      />
+                    </>
+                  ) : null}
                 </div>
               </div>
 
@@ -517,13 +628,13 @@ export function LeaveCardModal({
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={isFolding}
                 className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-bold shadow-lg transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${palette.submitBtn}`}
               >
-                {submitting ? (
+                {isFolding ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>Sellando tarjeta...</span>
+                    <span>Doblando y sellando tu carta...</span>
                   </>
                 ) : (
                   <>
