@@ -184,11 +184,11 @@ export function CardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="card-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
       onClick={onClose}
     >
       <div
-        className={`relative max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${
+        className={`relative max-h-[86dvh] w-full max-w-lg overflow-y-auto rounded-3xl border p-5 shadow-2xl sm:p-7 ${
           canReadMessage ? meta.surfaceClass : meta.envelopeClass
         }`}
         onClick={(event) => event.stopPropagation()}

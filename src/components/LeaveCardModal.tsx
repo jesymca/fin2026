@@ -125,11 +125,11 @@ export function LeaveCardModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="leave-card-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
       onClick={handleCloseModal}
     >
       <div
-        className="relative max-h-[92vh] w-full overflow-y-auto rounded-t-3xl border border-amber-300/30 bg-[#0d1426] p-5 text-amber-50 shadow-2xl sm:max-w-xl sm:rounded-3xl sm:p-7"
+        className="relative max-h-[86dvh] w-full overflow-y-auto rounded-3xl border border-amber-300/30 bg-[#0d1426] p-5 text-amber-50 shadow-2xl sm:max-w-xl sm:p-7"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">

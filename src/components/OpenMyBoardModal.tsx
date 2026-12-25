@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -128,7 +129,7 @@ export function OpenMyBoardModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) {
+  if (!isOpen || typeof document === 'undefined') {
     return null;
   }
 
@@ -362,53 +363,64 @@ export function OpenMyBoardModal({
   const origin =
     mounted && typeof window !== 'undefined' ? window.location.origin : '';
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="open-board-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-5"
       onClick={onClose}
     >
       <div
-        className={`relative max-h-[92vh] w-full overflow-x-hidden overflow-y-auto rounded-t-3xl border border-amber-300/35 bg-[#090f1f] p-5 text-amber-50 shadow-2xl sm:rounded-3xl sm:p-7 ${
+        className={`flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-3xl border border-amber-300/35 bg-[#090f1f] text-amber-50 shadow-2xl ${
           board ? 'sm:max-w-4xl' : 'sm:max-w-lg'
         }`}
         onClick={(event) => event.stopPropagation()}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cerrar ventana"
-          className="absolute top-4 right-4 inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-white/5 text-amber-100 transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+        {/* Pinned Header Bar — X close button is always visible */}
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#0c1328] px-5 py-3.5 sm:px-7">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-300/35 bg-amber-400/15 text-amber-200">
+              {board ? (
+                <Crown className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <h2
+                id="open-board-modal-title"
+                className="font-display truncate text-lg font-semibold text-amber-50 sm:text-xl"
+              >
+                {board ? board.title : 'Abrir mi mural'}
+              </h2>
+              <p className="truncate text-[11px] text-amber-100/75">
+                {board
+                  ? `Modo propietario activo · /${board.slug}`
+                  : matchedDeviceBoard
+                    ? 'Detectamos tu mural en este dispositivo. Solo escribe tu clave privada.'
+                    : 'Ingresa el enlace de tu mural y tu clave privada.'}
+              </p>
+            </div>
+          </div>
 
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar ventana"
+            className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-white/10 text-amber-50 transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        {/* Scrollable Body */}
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-5 sm:p-7">
         {!board ? (
           <div>
-            <div className="flex items-center gap-3 pr-8">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-400/15 text-amber-200">
-                <KeyRound className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <h2
-                  id="open-board-modal-title"
-                  className="font-display text-2xl font-semibold text-amber-50"
-                >
-                  Abrir mi mural
-                </h2>
-                <p className="text-xs text-amber-100/75 sm:text-sm">
-                  {matchedDeviceBoard
-                    ? 'Detectamos tu mural en este dispositivo. Solo escribe tu clave privada.'
-                    : 'Ingresa el enlace de tu mural y la clave privada que creaste.'}
-                </p>
-              </div>
-            </div>
-
             <form
               onSubmit={handleUnlockSubmit}
-              className="mt-5 space-y-4"
+              className="space-y-4"
               noValidate
             >
               {/* Auto-detected board summary pill */}
@@ -670,8 +682,8 @@ export function OpenMyBoardModal({
             )}`;
 
             return (
-              <div className="pr-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={handleLockOut}
@@ -718,12 +730,11 @@ export function OpenMyBoardModal({
                           {themeMeta.label}
                         </span>
                       </div>
-                      <h2
-                        id="open-board-modal-title"
+                      <h3
                         className="font-display mt-2 text-xl font-semibold break-words text-amber-50 sm:text-2xl"
                       >
                         {board.title}
-                      </h2>
+                      </h3>
                     </div>
                     <div className="shrink-0">
                       <CountdownClock
@@ -963,7 +974,9 @@ export function OpenMyBoardModal({
             );
           })()
         )}
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
