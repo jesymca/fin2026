@@ -4,9 +4,9 @@ import { FestiveBackdrop } from '@/components/FestiveBackdrop';
 import { OwnerPortalClient } from '@/components/OwnerPortalClient';
 
 export const metadata: Metadata = {
-  title: 'Abrir mi mural con código privado',
+  title: 'Abrir mi mural',
   description:
-    'Introduce el identificador de tu mural y tu código privado para leer tarjetas, moderar o exportar capturas PNG.',
+    'Accede a tu mural con tu clave privada para leer tarjetas, moderar o compartirlas en tus Estados de WhatsApp.',
 };
 
 interface AbrirPageProps {

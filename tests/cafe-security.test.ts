@@ -39,23 +39,34 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
 
     const cafePagePath = path.join(ROOT_DIR, 'src/app/cafe/page.tsx');
     const cafeSource = fs.readFileSync(cafePagePath, 'utf8');
+    const cafeCardsSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CafePaymentCards.tsx'),
+      'utf8'
+    );
+    const cafeModalSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CafeModal.tsx'),
+      'utf8'
+    );
 
     assert.ok(cafeSource.includes('overflow-x-hidden'));
-    assert.ok(cafeSource.includes('min-w-0'));
-    assert.ok(cafeSource.includes('break-all'));
-    assert.ok(cafeSource.includes('CAFE_PAYMENT_DATA'));
-    assert.ok(cafeSource.includes('pagoMovil.bankCode'));
-    assert.ok(cafeSource.includes('pagoMovil.idNumber'));
-    assert.ok(cafeSource.includes('pagoMovil.phone'));
-    assert.ok(cafeSource.includes('usdt.address'));
-    assert.ok(cafeSource.includes('Copiar todo'));
+    assert.ok(cafeSource.includes('CafePaymentCards'));
+    assert.ok(cafeModalSource.includes('CafePaymentCards'));
+    assert.ok(cafeModalSource.includes('overflow-x-hidden'));
+    assert.ok(cafeCardsSource.includes('min-w-0'));
+    assert.ok(cafeCardsSource.includes('break-all'));
+    assert.ok(cafeCardsSource.includes('CAFE_PAYMENT_DATA'));
+    assert.ok(cafeCardsSource.includes('pagoMovil.bankCode'));
+    assert.ok(cafeCardsSource.includes('pagoMovil.idNumber'));
+    assert.ok(cafeCardsSource.includes('pagoMovil.phone'));
+    assert.ok(cafeCardsSource.includes('usdt.address'));
+    assert.ok(cafeCardsSource.includes('Copiar todo'));
 
     const apoyarPath = path.join(ROOT_DIR, 'src/app/apoyar/page.tsx');
     const apoyarSource = fs.readFileSync(apoyarPath, 'utf8');
     assert.ok(apoyarSource.includes("redirect('/cafe')"));
   });
 
-  it('verifies upgraded UX strings in LeaveCardModal, BoardPublicClient, and CardModal', () => {
+  it('verifies upgraded UX strings in LeaveCardModal, BoardPublicClient, CardModal, HomeClient, CreateBoardForm, and OpenMyBoardModal', () => {
     const leaveModalSource = fs.readFileSync(
       path.join(ROOT_DIR, 'src/components/LeaveCardModal.tsx'),
       'utf8'
@@ -76,6 +87,34 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
       'utf8'
     );
     assert.ok(cardModalSource.includes('Compartir en Estado de WhatsApp'));
+
+    const createFormSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CreateBoardForm.tsx'),
+      'utf8'
+    );
+    assert.ok(createFormSource.includes('Tu nombre'));
+    assert.equal(createFormSource.includes('Nombre del mural'), false);
+    assert.ok(createFormSource.includes('saveDeviceBoard'));
+    assert.ok(createFormSource.includes('Vista previa'));
+
+    const homeClientSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/HomeClient.tsx'),
+      'utf8'
+    );
+    assert.ok(homeClientSource.includes('FestiveBackdrop theme={theme}'));
+    assert.ok(homeClientSource.includes('CafeModal'));
+    assert.ok(homeClientSource.includes('OpenMyBoardModal'));
+    assert.ok(homeClientSource.includes('Abrir mi mural'));
+    assert.equal(homeClientSource.includes('Ya tengo mi clave'), false);
+    assert.equal(homeClientSource.includes('Abrir con código'), false);
+
+    const openBoardModalSource = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/OpenMyBoardModal.tsx'),
+      'utf8'
+    );
+    assert.ok(openBoardModalSource.includes('getDeviceBoards'));
+    assert.ok(openBoardModalSource.includes('Murales creados desde este dispositivo'));
+    assert.ok(openBoardModalSource.includes('wrongPasswordAttempted'));
   });
 
   it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {

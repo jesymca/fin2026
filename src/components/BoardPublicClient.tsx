@@ -17,6 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import { THEME_META } from '@/lib/constants';
+import {
+  getDeviceBoards,
+  saveDeviceBoard,
+  type DeviceBoardEntry,
+} from '@/lib/device-boards';
 import type {
   BoardCardItem,
   BoardDetailResponse,
@@ -57,6 +62,7 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
   const [showOwnerPassword, setShowOwnerPassword] = useState(false);
   const [ownerUnlockLoading, setOwnerUnlockLoading] = useState(false);
   const [ownerError, setOwnerError] = useState<string | null>(null);
+  const [deviceBoards, setDeviceBoards] = useState<DeviceBoardEntry[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [togglingCardId, setTogglingCardId] = useState<string | null>(null);
 
@@ -135,12 +141,21 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
         | null;
 
       if (!response.ok || !payload || !payload.isOwner) {
-        setOwnerError('Clave privada incorrecta. Verifica e intenta de nuevo.');
+        setDeviceBoards(getDeviceBoards());
+        setOwnerError(
+          'Clave privada incorrecta. Si este no es tu mural, revisa abajo los murales creados desde este dispositivo.'
+        );
         return;
       }
 
       setOwnerPassword(trimmedPassword);
       setBoard(payload);
+      saveDeviceBoard({
+        slug: payload.slug,
+        title: payload.title,
+        theme: payload.theme,
+        createdAt: payload.createdAt,
+      });
       setOwnerPasswordInput('');
       setShowOwnerPassword(false);
       setOwnerModalOpen(false);
@@ -514,12 +529,40 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               </div>
 
               {ownerError ? (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3.5 py-2.5 text-xs font-medium text-rose-100"
-                >
-                  {ownerError}
-                </p>
+                <div className="space-y-3">
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-rose-400/40 bg-rose-950/50 px-3.5 py-2.5 text-xs font-medium text-rose-100"
+                  >
+                    {ownerError}
+                  </p>
+                  {deviceBoards.some((d) => d.slug !== board.slug) ? (
+                    <div className="rounded-xl border border-amber-300/30 bg-amber-950/35 p-3">
+                      <p className="text-[11px] font-bold text-amber-200 uppercase">
+                        Tus murales en este dispositivo:
+                      </p>
+                      <div className="mt-2 space-y-1.5">
+                        {deviceBoards
+                          .filter((d) => d.slug !== board.slug)
+                          .map((entry) => (
+                            <Link
+                              key={entry.slug}
+                              href={`/${entry.slug}`}
+                              onClick={() => setOwnerModalOpen(false)}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/35 px-3 py-2 text-xs text-amber-50 transition hover:bg-black/55"
+                            >
+                              <span className="truncate font-semibold">
+                                {entry.title}
+                              </span>
+                              <span className="shrink-0 font-mono text-amber-300">
+                                /{entry.slug} →
+                              </span>
+                            </Link>
+                          ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               <button

@@ -204,7 +204,7 @@ export async function createBoard(
   const title = sanitizeText(input.title);
   if (title.length < 2 || title.length > MAX_TITLE_LENGTH) {
     throw new BoardValidationError(
-      `El título debe tener entre 2 y ${MAX_TITLE_LENGTH} caracteres.`
+      `Tu nombre debe tener entre 2 y ${MAX_TITLE_LENGTH} caracteres.`
     );
   }
 

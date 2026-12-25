@@ -87,7 +87,7 @@ export default async function BoardPage({ params }: BoardPageProps) {
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-semibold text-amber-100 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
               >
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                <span>Abrir con clave</span>
+                <span>Abrir mi mural</span>
               </Link>
             </div>
           </div>

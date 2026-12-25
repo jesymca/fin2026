@@ -8,13 +8,13 @@ Hecho y mantenido por **José Herrera**.
 
 ## Características principales
 
-- **Enlaces cortos de 4 caracteres (`/{slug}`):** Al crear un mural en `/` eliges el nombre, el tema visual y tu **clave privada** (4–64 caracteres); la plataforma genera un enlace corto sin caracteres ambiguos (`0/o/1/i/l`) y botones para **Compartir por WhatsApp** y **Guardar enlace en mi WhatsApp** (las rutas heredadas `/m/[slug]` redirigen automáticamente a `/{slug}`).
+- **Enlaces cortos de 4 caracteres (`/{slug}`):** Al crear un mural en `/` escribes **Tu nombre**, eliges la atmósfera visual (cambiando toda la pantalla en vivo con vista previa), defines tu **clave privada** (4–64 caracteres) y obtienes un enlace corto sin ambiguos (`0/o/1/i/l`), además de guardarse localmente en el dispositivo para autocompletarse en **«Abrir mi mural»**.
 - **Muro Infinito (`/` y `/{slug}`):** Lienzo espacial interactivo a 60 fps con deriva continua, arrastre infinito, zoom, botón para recentrar, soporte `prefers-reduced-motion` y **Vista Cuadrícula** accesible.
 - **Cápsula temporal privada:** Todas las tarjetas permanecen selladas hasta el **31 de diciembre de 2026 a las 00:00** (`DEFAULT_UNLOCK_MS`). Antes de esa hora, el endpoint público nunca incluye el texto de los mensajes.
-- **Acceso directo «Este es mi mural» + `/abrir`:** Dentro de tu mural puedes pulsar **«Este es mi mural»** e ingresar tu clave privada (mantenida solo en memoria) para leer mensajes anticipadamente y ocultar/mostrar tarjetas (`PATCH /api/cards/[id]`). También sigue disponible el portal `/abrir`.
+- **Modal «Abrir mi mural» + «Este es mi mural» + `/abrir`:** El botón **«Abrir mi mural»** autocompleta el enlace creado desde ese dispositivo (solo pide la contraseña y, si es incorrecta, muestra los murales creados desde ese teléfono/navegador). Dentro del mural también está **«Este es mi mural»**.
 - **Estados de WhatsApp (9:16) y PNG:** Exportación client-side desde `<canvas>` tanto en formato **Estado de WhatsApp (`1080×1920`)** mediante **«Compartir en Estado de WhatsApp»** como en formato **tarjeta PNG (`1080×1350`)**.
 - **Open Graph dinámico (`/{slug}/opengraph-image`):** Vista previa generada dinámicamente para WhatsApp e Instagram.
-- **Vista de apoyo (`/cafe`, alias `/apoyar`):** Página festiva con copia en un clic para **Pago Móvil (Venezuela)** y **USDT Internacional (ERC-20)**.
+- **Apoyo en modal y página (`/cafe`, alias `/apoyar`):** **«Invítame un café»** abre un modal festivo inmediato con copia en un clic para **Pago Móvil (Venezuela)** y **USDT Internacional (ERC-20)** (también disponible en `/cafe`).
 - **Panel Superadmin (`/admin`):** Consola privada protegida por cookie `HttpOnly` firmada con HMAC-SHA256 (`USERSUPERADMIN` / `CLAVESUPERADMIN`) con CRUD completo de murales/tarjetas y herramienta de purga (`expired`, `rate_limits`, `all`).
 
 ---

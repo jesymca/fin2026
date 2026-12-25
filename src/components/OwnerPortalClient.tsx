@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Share2,
   ShieldAlert,
+  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -21,6 +22,13 @@ import {
   THEME_META,
 } from '@/lib/constants';
 import { renderCardToPngBlob } from '@/lib/card-export';
+import {
+  extractSlugFromInput,
+  getDeviceBoardsRawSnapshot,
+  parseDeviceBoardsSnapshot,
+  saveDeviceBoard,
+  subscribeDeviceBoards,
+} from '@/lib/device-boards';
 import type {
   BoardCardItem,
   BoardDetailResponse,
@@ -41,34 +49,6 @@ function useIsMounted() {
     () => true,
     () => false
   );
-}
-
-function extractSlugFromInput(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-
-  let pathPart = trimmed;
-  try {
-    if (/^https?:\/\//i.test(trimmed)) {
-      pathPart = new URL(trimmed).pathname;
-    } else if (
-      !trimmed.startsWith('/') &&
-      trimmed.includes('.') &&
-      trimmed.includes('/')
-    ) {
-      pathPart = new URL(`https://${trimmed}`).pathname;
-    }
-  } catch {
-    pathPart = trimmed;
-  }
-
-  const cleaned = pathPart.replace(/^\/+/, '');
-  const segments = cleaned.split(/[/?#]/).filter(Boolean);
-  if (segments.length === 0) return '';
-  if (segments[0].toLowerCase() === 'm' && segments[1]) {
-    return segments[1].trim().toLowerCase();
-  }
-  return segments[0].trim().toLowerCase();
 }
 
 function formatDate(timestamp: number): string {
@@ -93,7 +73,18 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 
 export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) {
   const mounted = useIsMounted();
-  const [slugInput, setSlugInput] = useState(initialSlug);
+  const rawDeviceBoards = useSyncExternalStore(
+    subscribeDeviceBoards,
+    getDeviceBoardsRawSnapshot,
+    () => '[]'
+  );
+  const deviceBoards = useMemo(
+    () => parseDeviceBoardsSnapshot(rawDeviceBoards),
+    [rawDeviceBoards]
+  );
+  const [slugOverride, setSlugOverride] = useState<string | null>(null);
+  const slugInput = slugOverride ?? (initialSlug || deviceBoards[0]?.slug || '');
+  const setSlugInput = (value: string) => setSlugOverride(value);
   const [codeInput, setCodeInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [ownerCode, setOwnerCode] = useState('');
@@ -101,6 +92,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [wrongPasswordAttempted, setWrongPasswordAttempted] = useState(false);
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
   const [togglingIds, setTogglingIds] = useState<Record<string, boolean>>({});
   const [exportingIds, setExportingIds] = useState<Record<string, boolean>>({});
@@ -150,15 +142,23 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
     }
 
     setLoading(true);
+    setWrongPasswordAttempted(false);
     try {
       const unlockedBoard = await fetchOwnerBoard(cleanSlug, cleanCode);
       setBoard(unlockedBoard);
       setOwnerCode(cleanCode);
+      saveDeviceBoard({
+        slug: unlockedBoard.slug,
+        title: unlockedBoard.title,
+        theme: unlockedBoard.theme,
+        createdAt: unlockedBoard.createdAt,
+      });
     } catch (err) {
+      setWrongPasswordAttempted(true);
       setError(
         err instanceof Error
-          ? err.message
-          : 'Clave privada incorrecta o mural expirado'
+          ? `${err.message}. Si intentaste abrir un mural que no es tuyo, revisa abajo los murales creados desde este dispositivo.`
+          : 'Clave privada incorrecta. Revisa abajo los murales creados desde este dispositivo.'
       );
     } finally {
       setLoading(false);
@@ -398,6 +398,50 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
             >
               <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
               <span>{error}</span>
+            </div>
+          ) : null}
+
+          {wrongPasswordAttempted ? (
+            <div className="mt-4 rounded-2xl border border-amber-300/35 bg-amber-950/35 p-4">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-amber-200 uppercase">
+                <Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Murales creados desde este dispositivo</span>
+              </p>
+              {deviceBoards.length === 0 ? (
+                <p className="mt-2 text-xs text-amber-100/80">
+                  No encontramos murales creados desde este navegador todavía.
+                </p>
+              ) : (
+                <div className="mt-2.5 space-y-2">
+                  {deviceBoards.map((entry) => (
+                    <div
+                      key={entry.slug}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/35 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-amber-50">
+                          {entry.title}
+                        </p>
+                        <p className="font-mono text-[11px] text-amber-200/85">
+                          /{entry.slug}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSlugInput(entry.slug);
+                          setCodeInput('');
+                          setError(null);
+                          setWrongPasswordAttempted(false);
+                        }}
+                        className="rounded-lg bg-amber-400 px-3 py-1 font-bold text-slate-950 transition hover:bg-amber-300"
+                      >
+                        Usar este
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ) : null}
 

@@ -115,15 +115,15 @@ const unlockAtWithDefaultSchema = optionalUnlockAtSchema.transform(
 );
 
 const titleSchema = z
-  .string({ error: 'El título del mural es requerido.' })
+  .string({ error: 'Tu nombre es requerido.' })
   .transform(sanitizeText)
   .pipe(
     z
       .string()
-      .min(2, 'El título debe tener al menos 2 caracteres.')
+      .min(2, 'Escribe tu nombre (al menos 2 caracteres).')
       .max(
         MAX_TITLE_LENGTH,
-        `El título no puede superar ${MAX_TITLE_LENGTH} caracteres.`
+        `Tu nombre no puede superar ${MAX_TITLE_LENGTH} caracteres.`
       )
   );
 
