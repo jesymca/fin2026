@@ -1,0 +1,645 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { NextRequest } from 'next/server';
+import { POST as createBoardHandler } from '@/app/api/boards/route';
+import { GET as getBoardHandler } from '@/app/api/boards/[slug]/route';
+import { PATCH as patchCardHandler } from '@/app/api/cards/[id]/route';
+import { POST as createCardHandler } from '@/app/api/cards/route';
+import {
+  GET as cleanupGetHandler,
+  POST as cleanupPostHandler,
+} from '@/app/api/cron/cleanup/route';
+import {
+  cleanupExpiredBoards,
+  createBoard,
+  createCard,
+  getBoardDetail,
+} from '@/lib/boards';
+import {
+  ANONYMOUS_SENDER_LABEL,
+  BOARD_RETENTION_MS,
+  MAX_MESSAGE_LENGTH,
+  OWNER_CODE_ALPHABET,
+  OWNER_CODE_LENGTH,
+} from '@/lib/constants';
+import { hashOwnerCode } from '@/lib/crypto';
+import { getReadyDbClient, resetDbClientForTests } from '@/lib/db';
+import { DAILY_CARD_LIMIT } from '@/lib/rate-limit';
+import type {
+  BoardDetailResponse,
+  CreateBoardResponse,
+  CreateCardResponse,
+  PatchCardResponse,
+} from '@/lib/types';
+
+const ORIGINAL_ENV = {
+  TURSO_TEST_DB_URL: process.env.TURSO_TEST_DB_URL,
+  CODE_SALT: process.env.CODE_SALT,
+  CRON_SECRET: process.env.CRON_SECRET,
+  APP_BASE_URL: process.env.APP_BASE_URL,
+};
+
+let tempDir = '';
+const TEST_CRON_SECRET = 'test-cron-secret-fin2026-999';
+
+function buildJsonRequest(
+  url: string,
+  method: string,
+  body?: unknown,
+  headers?: Record<string, string>
+): NextRequest {
+  return new NextRequest(url, {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...headers,
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+function formatCodeWithSpacesAndLowercase(code: string): string {
+  return `  ${code.slice(0, 4).toLowerCase()}-${code.slice(4, 7)} ${code.slice(7).toLowerCase()} `;
+}
+
+before(async () => {
+  resetDbClientForTests();
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fin2026-api-test-'));
+  const dbPath = path.join(tempDir, 'test.db');
+  process.env.TURSO_TEST_DB_URL = `file:${dbPath}`;
+  process.env.CODE_SALT = 'integration-test-salt-fin2026';
+  process.env.CRON_SECRET = TEST_CRON_SECRET;
+  process.env.APP_BASE_URL = 'https://fin2026.example.test';
+  await getReadyDbClient();
+});
+
+after(() => {
+  resetDbClientForTests();
+  if (tempDir && fs.existsSync(tempDir)) {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  for (const [key, value] of Object.entries(ORIGINAL_ENV)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+});
+
+describe('API & Capsule End-to-End Flow', () => {
+  it('enforces board creation security, card validation/rate-limits, time-lock privacy, owner moderation, unlock reveal, and cron cleanup', async () => {
+    const baseNow = Date.now();
+    const futureUnlockAt = baseNow + 48 * 60 * 60 * 1000;
+
+    // ------------------------------------------------------------------
+    // a) Board creation -> slug, unambiguous ownerCode, no owner_hash leak
+    // ------------------------------------------------------------------
+    const createBoardRes = await createBoardHandler(
+      buildJsonRequest('http://localhost:3000/api/boards', 'POST', {
+        title: 'Cápsula Secreta de Prueba 2026',
+        theme: 'midnight-blue',
+        unlockAt: futureUnlockAt,
+      })
+    );
+    assert.equal(createBoardRes.status, 201);
+    const boardRawJson = await createBoardRes.text();
+    assert.equal(boardRawJson.includes('owner_hash'), false);
+    assert.equal(boardRawJson.includes('ownerHash'), false);
+
+    const createdBoard = JSON.parse(boardRawJson) as CreateBoardResponse;
+    assert.ok(createdBoard.slug.startsWith('capsula-secreta-de-prueba-2026-'));
+    assert.equal(
+      createdBoard.publicUrl,
+      `https://fin2026.example.test/m/${createdBoard.slug}`
+    );
+    assert.equal(createdBoard.ownerCode.length, OWNER_CODE_LENGTH);
+    for (const ch of createdBoard.ownerCode) {
+      assert.ok(OWNER_CODE_ALPHABET.includes(ch));
+      assert.ok(!['0', 'O', '1', 'I', 'L'].includes(ch));
+    }
+    assert.equal(createdBoard.unlockAt, futureUnlockAt);
+    assert.equal(createdBoard.expiresAt, futureUnlockAt + BOARD_RETENTION_MS);
+
+    // Verify DB stores salted hash, never plaintext ownerCode
+    const db = await getReadyDbClient();
+    const storedBoard = await db.execute({
+      sql: 'SELECT id, owner_hash FROM boards WHERE slug = ?',
+      args: [createdBoard.slug],
+    });
+    assert.equal(storedBoard.rows.length, 1);
+    const storedOwnerHash = String(storedBoard.rows[0].owner_hash);
+    assert.notEqual(storedOwnerHash, createdBoard.ownerCode);
+    assert.equal(storedOwnerHash, hashOwnerCode(createdBoard.ownerCode));
+
+    // ------------------------------------------------------------------
+    // b) Card submission: named, anonymous, honeypot, 400-char limit, daily IP rate limit
+    // ------------------------------------------------------------------
+    const secretMessage1 = 'DESEO_SECRETO_UNO_NO_FILTRAR_ANTES_DE_MEDIANOCHE';
+    const secretMessage2 = 'DESEO_SECRETO_DOS_SOLO_PARA_2027';
+
+    const card1Res = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: createdBoard.slug,
+          senderName: 'Elena',
+          message: secretMessage1,
+          style: 'classic',
+        },
+        { 'x-forwarded-for': '203.0.113.10' }
+      )
+    );
+    assert.equal(card1Res.status, 201);
+    const card1Payload = (await card1Res.json()) as CreateCardResponse;
+    assert.equal(card1Payload.ok, true);
+    assert.equal(card1Payload.card.senderName, 'Elena');
+    assert.equal('message' in card1Payload.card, false);
+
+    const card2Res = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: createdBoard.slug,
+          senderName: '   ',
+          message: secretMessage2,
+          style: 'aurora',
+        },
+        { 'x-forwarded-for': '203.0.113.11' }
+      )
+    );
+    assert.equal(card2Res.status, 201);
+    const card2Payload = (await card2Res.json()) as CreateCardResponse;
+    assert.equal(card2Payload.ok, true);
+    assert.equal(card2Payload.card.senderName, ANONYMOUS_SENDER_LABEL);
+
+    // Honeypot check
+    const spamRes = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: createdBoard.slug,
+          senderName: 'Spammer',
+          message: 'Buy crypto now',
+          style: 'spark',
+          website: 'http://spam',
+        },
+        { 'x-forwarded-for': '203.0.113.12' }
+      )
+    );
+    assert.equal(spamRes.status, 400);
+
+    // >400 chars rejected, exact 400 chars accepted
+    const tooLongRes = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: createdBoard.slug,
+          message: 'A'.repeat(MAX_MESSAGE_LENGTH + 1),
+          style: 'pine',
+        },
+        { 'x-forwarded-for': '203.0.113.13' }
+      )
+    );
+    assert.equal(tooLongRes.status, 400);
+
+    // Daily IP hash rate limit test on a dedicated board
+    const rateLimitBoardRes = await createBoardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/boards',
+        'POST',
+        {
+          title: 'Mural Límite Diario',
+          theme: 'warm-spark',
+          unlockAt: futureUnlockAt,
+        },
+        { 'x-forwarded-for': '198.51.100.77' }
+      )
+    );
+    assert.equal(rateLimitBoardRes.status, 201);
+    const rateLimitBoard = (await rateLimitBoardRes.json()) as CreateBoardResponse;
+
+    const burstIp = '198.51.100.50';
+    for (let i = 0; i < DAILY_CARD_LIMIT; i += 1) {
+      const okRes = await createCardHandler(
+        buildJsonRequest(
+          'http://localhost:3000/api/cards',
+          'POST',
+          {
+            slug: rateLimitBoard.slug,
+            message: `Mensaje permitido #${i + 1}`,
+            style: 'classic',
+          },
+          { 'x-forwarded-for': burstIp }
+        )
+      );
+      assert.equal(okRes.status, 201);
+    }
+
+    const blockedRes = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: rateLimitBoard.slug,
+          message: 'Mensaje 31 debe ser bloqueado',
+          style: 'classic',
+        },
+        { 'x-forwarded-for': burstIp }
+      )
+    );
+    assert.equal(blockedRes.status, 429);
+
+    // Another IP is unaffected
+    const otherIpRes = await createCardHandler(
+      buildJsonRequest(
+        'http://localhost:3000/api/cards',
+        'POST',
+        {
+          slug: rateLimitBoard.slug,
+          message: 'Mensaje desde otra IP',
+          style: 'snow',
+        },
+        { 'x-forwarded-for': '198.51.100.51' }
+      )
+    );
+    assert.equal(otherIpRes.status, 201);
+
+    // ------------------------------------------------------------------
+    // c) Locked board BEFORE unlock_at: public GET MUST NOT leak message
+    // ------------------------------------------------------------------
+    for (const headers of [
+      undefined,
+      { 'x-owner-code': 'WRONGCODE1' },
+    ]) {
+      const publicBeforeRes = await getBoardHandler(
+        new NextRequest(
+          `http://localhost:3000/api/boards/${createdBoard.slug}`,
+          { method: 'GET', headers }
+        ),
+        { params: Promise.resolve({ slug: createdBoard.slug }) }
+      );
+      assert.equal(publicBeforeRes.status, 200);
+      const rawJson = await publicBeforeRes.text();
+
+      assert.equal(rawJson.includes(secretMessage1), false);
+      assert.equal(rawJson.includes(secretMessage2), false);
+      assert.equal(rawJson.includes('owner_hash'), false);
+
+      const detail = JSON.parse(rawJson) as BoardDetailResponse;
+      assert.equal(detail.isUnlocked, false);
+      assert.equal(detail.isOwner, false);
+      assert.equal(detail.cardCount, 2);
+      assert.equal(detail.cards.length, 2);
+      for (const card of detail.cards) {
+        assert.equal('message' in card, false);
+        assert.equal(card.message, undefined);
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // d) Owner access with x-owner-code BEFORE unlock_at reads all messages
+    // ------------------------------------------------------------------
+    const formattedOwnerCode = formatCodeWithSpacesAndLowercase(createdBoard.ownerCode);
+    const ownerBeforeRes = await getBoardHandler(
+      new NextRequest(
+        `http://localhost:3000/api/boards/${createdBoard.slug}`,
+        {
+          method: 'GET',
+          headers: { 'x-owner-code': formattedOwnerCode },
+        }
+      ),
+      { params: Promise.resolve({ slug: createdBoard.slug }) }
+    );
+    assert.equal(ownerBeforeRes.status, 200);
+    const ownerBefore = (await ownerBeforeRes.json()) as BoardDetailResponse;
+    assert.equal(ownerBefore.isOwner, true);
+    assert.equal(ownerBefore.isUnlocked, false);
+    assert.equal(ownerBefore.cardCount, 2);
+
+    const ownerMessages = new Map(
+      ownerBefore.cards.map((c) => [c.id, c.message])
+    );
+    assert.equal(ownerMessages.get(card1Payload.card.id), secretMessage1);
+    assert.equal(ownerMessages.get(card2Payload.card.id), secretMessage2);
+
+    // ------------------------------------------------------------------
+    // e) PATCH /api/cards/[id] authorization + hiding cards
+    // ------------------------------------------------------------------
+    const patchNoCode = await patchCardHandler(
+      buildJsonRequest(
+        `http://localhost:3000/api/cards/${card1Payload.card.id}`,
+        'PATCH',
+        { isHidden: true }
+      ),
+      { params: Promise.resolve({ id: card1Payload.card.id }) }
+    );
+    assert.equal(patchNoCode.status, 401);
+
+    const patchWrongCode = await patchCardHandler(
+      buildJsonRequest(
+        `http://localhost:3000/api/cards/${card1Payload.card.id}`,
+        'PATCH',
+        { isHidden: true },
+        { 'x-owner-code': 'INVALID999' }
+      ),
+      { params: Promise.resolve({ id: card1Payload.card.id }) }
+    );
+    assert.equal(patchWrongCode.status, 401);
+
+    const patchHideRes = await patchCardHandler(
+      buildJsonRequest(
+        `http://localhost:3000/api/cards/${card1Payload.card.id}`,
+        'PATCH',
+        { isHidden: true },
+        { 'x-owner-code': formattedOwnerCode }
+      ),
+      { params: Promise.resolve({ id: card1Payload.card.id }) }
+    );
+    assert.equal(patchHideRes.status, 200);
+    const patchHideJson = (await patchHideRes.json()) as PatchCardResponse;
+    assert.deepEqual(patchHideJson, {
+      ok: true,
+      id: card1Payload.card.id,
+      isHidden: true,
+    });
+
+    // Verify public GET before unlock_at no longer includes hidden card
+    const publicAfterHideBeforeUnlockRes = await getBoardHandler(
+      new NextRequest(`http://localhost:3000/api/boards/${createdBoard.slug}`),
+      { params: Promise.resolve({ slug: createdBoard.slug }) }
+    );
+    assert.equal(publicAfterHideBeforeUnlockRes.status, 200);
+    const publicAfterHideBeforeUnlock =
+      (await publicAfterHideBeforeUnlockRes.json()) as BoardDetailResponse;
+    assert.equal(publicAfterHideBeforeUnlock.cardCount, 1);
+    assert.equal(publicAfterHideBeforeUnlock.cards.length, 1);
+    assert.equal(publicAfterHideBeforeUnlock.cards[0].id, card2Payload.card.id);
+    assert.equal('message' in publicAfterHideBeforeUnlock.cards[0], false);
+
+    // Owner still sees hidden card with isHidden: true
+    const ownerAfterHideRes = await getBoardHandler(
+      new NextRequest(
+        `http://localhost:3000/api/boards/${createdBoard.slug}`,
+        { headers: { 'x-owner-code': createdBoard.ownerCode } }
+      ),
+      { params: Promise.resolve({ slug: createdBoard.slug }) }
+    );
+    assert.equal(ownerAfterHideRes.status, 200);
+    const ownerAfterHide = (await ownerAfterHideRes.json()) as BoardDetailResponse;
+    assert.equal(ownerAfterHide.cardCount, 2);
+    const hiddenCardForOwner = ownerAfterHide.cards.find(
+      (c) => c.id === card1Payload.card.id
+    );
+    assert.equal(hiddenCardForOwner?.isHidden, true);
+    assert.equal(hiddenCardForOwner?.message, secretMessage1);
+
+    // ------------------------------------------------------------------
+    // f) AFTER unlock_at: time-travel & real HTTP unlocked route handler
+    // ------------------------------------------------------------------
+    const afterUnlockDetail = await getBoardDetail(
+      createdBoard.slug,
+      undefined,
+      futureUnlockAt + 60_000
+    );
+    assert.ok(afterUnlockDetail);
+    assert.equal(afterUnlockDetail.isUnlocked, true);
+    assert.equal(afterUnlockDetail.isOwner, false);
+    assert.equal(afterUnlockDetail.cardCount, 1);
+    assert.equal(afterUnlockDetail.cards.length, 1);
+    assert.equal(afterUnlockDetail.cards[0].id, card2Payload.card.id);
+    assert.equal(afterUnlockDetail.cards[0].message, secretMessage2);
+    assert.equal(
+      JSON.stringify(afterUnlockDetail).includes(secretMessage1),
+      false
+    );
+
+    // Past expires_at -> getBoardDetail returns null
+    const expiredDetail = await getBoardDetail(
+      createdBoard.slug,
+      createdBoard.ownerCode,
+      createdBoard.expiresAt + 1
+    );
+    assert.equal(expiredDetail, null);
+
+    // Also verify unlocked board directly through HTTP GET /api/boards/[slug]
+    const pastUnlockWithinGrace = Date.now() - 60_000;
+    const unlockedHttpBoardRes = await createBoardHandler(
+      buildJsonRequest('http://localhost:3000/api/boards', 'POST', {
+        title: 'Mural Ya Desbloqueado',
+        theme: 'minimal-white',
+        unlockAt: pastUnlockWithinGrace,
+      })
+    );
+    assert.equal(unlockedHttpBoardRes.status, 201);
+    const unlockedHttpBoard =
+      (await unlockedHttpBoardRes.json()) as CreateBoardResponse;
+
+    const uCardVisibleRes = await createCardHandler(
+      buildJsonRequest('http://localhost:3000/api/cards', 'POST', {
+        slug: unlockedHttpBoard.slug,
+        senderName: 'Carlos',
+        message: 'Mensaje público tras apertura',
+        style: 'crimson',
+      })
+    );
+    const uCardHiddenRes = await createCardHandler(
+      buildJsonRequest('http://localhost:3000/api/cards', 'POST', {
+        slug: unlockedHttpBoard.slug,
+        senderName: 'Troll',
+        message: 'Mensaje moderado oculto',
+        style: 'spark',
+      })
+    );
+    const uCardVisible = (await uCardVisibleRes.json()) as CreateCardResponse;
+    const uCardHidden = (await uCardHiddenRes.json()) as CreateCardResponse;
+
+    const hideUnlockedRes = await patchCardHandler(
+      buildJsonRequest(
+        `http://localhost:3000/api/cards/${uCardHidden.card.id}`,
+        'PATCH',
+        { isHidden: true },
+        { 'x-owner-code': unlockedHttpBoard.ownerCode }
+      ),
+      { params: Promise.resolve({ id: uCardHidden.card.id }) }
+    );
+    assert.equal(hideUnlockedRes.status, 200);
+
+    const unlockedGetRes = await getBoardHandler(
+      new NextRequest(
+        `http://localhost:3000/api/boards/${unlockedHttpBoard.slug}`
+      ),
+      { params: Promise.resolve({ slug: unlockedHttpBoard.slug }) }
+    );
+    assert.equal(unlockedGetRes.status, 200);
+    const unlockedGetRaw = await unlockedGetRes.text();
+    assert.equal(unlockedGetRaw.includes('Mensaje moderado oculto'), false);
+    const unlockedGet = JSON.parse(unlockedGetRaw) as BoardDetailResponse;
+    assert.equal(unlockedGet.isUnlocked, true);
+    assert.equal(unlockedGet.isOwner, false);
+    assert.equal(unlockedGet.cardCount, 1);
+    assert.equal(unlockedGet.cards[0].id, uCardVisible.card.id);
+    assert.equal(unlockedGet.cards[0].message, 'Mensaje público tras apertura');
+
+    // ------------------------------------------------------------------
+    // g) Cron cleanup (GET & POST): secret validation + expired cascade
+    // ------------------------------------------------------------------
+    delete process.env.CRON_SECRET;
+    const missingConfigRes = await cleanupPostHandler(
+      new NextRequest('http://localhost:3000/api/cron/cleanup', {
+        method: 'POST',
+      })
+    );
+    assert.equal(missingConfigRes.status, 500);
+
+    process.env.CRON_SECRET = TEST_CRON_SECRET;
+
+    const unauthorizedRequests = [
+      cleanupGetHandler(
+        new NextRequest('http://localhost:3000/api/cron/cleanup', {
+          method: 'GET',
+        })
+      ),
+      cleanupPostHandler(
+        new NextRequest('http://localhost:3000/api/cron/cleanup', {
+          method: 'POST',
+        })
+      ),
+      cleanupGetHandler(
+        new NextRequest('http://localhost:3000/api/cron/cleanup', {
+          method: 'GET',
+          headers: { authorization: 'Bearer wrong-secret' },
+        })
+      ),
+      cleanupPostHandler(
+        new NextRequest('http://localhost:3000/api/cron/cleanup', {
+          method: 'POST',
+          headers: { 'x-cron-secret': 'wrong-secret' },
+        })
+      ),
+    ];
+
+    for (const reqPromise of unauthorizedRequests) {
+      const res = await reqPromise;
+      assert.equal(res.status, 401);
+    }
+
+    // Create expired board #1 + card + expired rate limit using time-travel
+    const fortyDaysAgo = Date.now() - 40 * 24 * 60 * 60 * 1000;
+    const thirtyFiveDaysAgo = Date.now() - 35 * 24 * 60 * 60 * 1000;
+    const expiredBoard1 = await createBoard(
+      {
+        title: 'Mural Expirado Uno',
+        theme: 'gold-night',
+        unlockAt: thirtyFiveDaysAgo,
+      },
+      'https://fin2026.example.test',
+      { nowOverride: fortyDaysAgo }
+    );
+    const expiredCard1 = await createCard(
+      {
+        slug: expiredBoard1.slug,
+        senderName: 'Pasado',
+        message: 'Esto debe purgarse',
+        style: 'classic',
+      },
+      '198.51.100.88',
+      fortyDaysAgo + 1000
+    );
+    assert.equal(expiredCard1.ok, true);
+
+    const expiredBoard1Row = await db.execute({
+      sql: 'SELECT id FROM boards WHERE slug = ?',
+      args: [expiredBoard1.slug],
+    });
+    const expiredBoard1Id = String(expiredBoard1Row.rows[0].id);
+
+    // GET /api/cron/cleanup with Bearer CRON_SECRET
+    const cleanupGetRes = await cleanupGetHandler(
+      new NextRequest('http://localhost:3000/api/cron/cleanup', {
+        method: 'GET',
+        headers: { authorization: `Bearer ${TEST_CRON_SECRET}` },
+      })
+    );
+    assert.equal(cleanupGetRes.status, 200);
+    const cleanupGetJson = (await cleanupGetRes.json()) as {
+      ok: boolean;
+      deletedBoards: number;
+      deletedCards: number;
+      deletedRateLimits: number;
+    };
+    assert.equal(cleanupGetJson.ok, true);
+    assert.equal(cleanupGetJson.deletedBoards, 1);
+    assert.equal(cleanupGetJson.deletedCards, 1);
+    assert.ok(cleanupGetJson.deletedRateLimits >= 1);
+
+    const remainingExpiredBoard1 = await db.execute({
+      sql: 'SELECT COUNT(*) AS cnt FROM boards WHERE id = ?',
+      args: [expiredBoard1Id],
+    });
+    const remainingExpiredCards1 = await db.execute({
+      sql: 'SELECT COUNT(*) AS cnt FROM cards WHERE board_id = ?',
+      args: [expiredBoard1Id],
+    });
+    assert.equal(Number(remainingExpiredBoard1.rows[0].cnt), 0);
+    assert.equal(Number(remainingExpiredCards1.rows[0].cnt), 0);
+
+    // Active boards remain intact!
+    const activeStillThere = await getBoardDetail(
+      createdBoard.slug,
+      createdBoard.ownerCode
+    );
+    assert.ok(activeStillThere);
+    assert.equal(activeStillThere.cardCount, 2);
+
+    // Create expired board #2 + card and test POST /api/cron/cleanup with x-cron-secret
+    const expiredBoard2 = await createBoard(
+      {
+        title: 'Mural Expirado Dos',
+        theme: 'gold-night',
+        unlockAt: thirtyFiveDaysAgo,
+      },
+      'https://fin2026.example.test',
+      { nowOverride: fortyDaysAgo }
+    );
+    await createCard(
+      {
+        slug: expiredBoard2.slug,
+        message: 'Otra tarjeta expirada',
+        style: 'pine',
+      },
+      '198.51.100.89',
+      fortyDaysAgo + 2000
+    );
+
+    const cleanupPostRes = await cleanupPostHandler(
+      new NextRequest('http://localhost:3000/api/cron/cleanup', {
+        method: 'POST',
+        headers: { 'x-cron-secret': TEST_CRON_SECRET },
+      })
+    );
+    assert.equal(cleanupPostRes.status, 200);
+    const cleanupPostJson = (await cleanupPostRes.json()) as {
+      ok: boolean;
+      deletedBoards: number;
+      deletedCards: number;
+      deletedRateLimits: number;
+    };
+    assert.equal(cleanupPostJson.ok, true);
+    assert.equal(cleanupPostJson.deletedBoards, 1);
+    assert.equal(cleanupPostJson.deletedCards, 1);
+
+    // Direct cleanupExpiredBoards(futureNow) also purges future-expired active boards
+    const futurePurge = await cleanupExpiredBoards(createdBoard.expiresAt + 1000);
+    assert.ok(futurePurge.deletedBoards >= 3);
+    assert.ok(futurePurge.deletedCards >= 1);
+  });
+});

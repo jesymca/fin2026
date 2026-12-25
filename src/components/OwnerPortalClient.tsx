@@ -1,0 +1,573 @@
+'use client';
+
+import { useState, useSyncExternalStore } from 'react';
+import Link from 'next/link';
+import {
+  ArrowLeft,
+  Download,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  RefreshCw,
+  Share2,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
+import { ANONYMOUS_SENDER_LABEL, CARD_STYLE_META, THEME_META } from '@/lib/constants';
+import { renderCardToPngBlob } from '@/lib/card-export';
+import type {
+  BoardCardItem,
+  BoardDetailResponse,
+  PatchCardResponse,
+} from '@/lib/types';
+import { CopyButton } from './CopyButton';
+import { CountdownClock } from './CountdownClock';
+
+interface OwnerPortalClientProps {
+  initialSlug?: string;
+}
+
+const emptySubscribe = () => () => {};
+
+function useIsMounted() {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
+
+function extractSlugFromInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const markerIndex = trimmed.indexOf('/m/');
+  const segment = markerIndex !== -1 ? trimmed.slice(markerIndex + 3) : trimmed;
+  return segment.split(/[/?#]/)[0].trim().toLowerCase();
+}
+
+function formatDate(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) {
+  const mounted = useIsMounted();
+  const [slugInput, setSlugInput] = useState(initialSlug);
+  const [codeInput, setCodeInput] = useState('');
+  const [ownerCode, setOwnerCode] = useState('');
+  const [board, setBoard] = useState<BoardDetailResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all');
+  const [togglingIds, setTogglingIds] = useState<Record<string, boolean>>({});
+  const [exportingIds, setExportingIds] = useState<Record<string, boolean>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  async function fetchOwnerBoard(slug: string, code: string) {
+    const response = await fetch(`/api/boards/${encodeURIComponent(slug)}`, {
+      method: 'GET',
+      headers: {
+        'x-owner-code': code,
+      },
+      cache: 'no-store',
+    });
+
+    const payload = (await response.json().catch(() => null)) as
+      | (BoardDetailResponse & { error?: string })
+      | null;
+
+    if (!response.ok || !payload || !payload.isOwner) {
+      throw new Error('Código privado incorrecto o mural expirado');
+    }
+
+    return payload;
+  }
+
+  async function handleUnlockSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setActionError(null);
+
+    const cleanSlug = extractSlugFromInput(slugInput);
+    const cleanCode = codeInput.trim().toUpperCase();
+
+    if (!cleanSlug) {
+      setError('Introduce el identificador (slug) o pega el enlace de tu mural.');
+      return;
+    }
+    if (cleanCode.length < 4) {
+      setError('Introduce tu código privado de propietario.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const unlockedBoard = await fetchOwnerBoard(cleanSlug, cleanCode);
+      setBoard(unlockedBoard);
+      setOwnerCode(cleanCode);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Código privado incorrecto o mural expirado'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRefresh() {
+    if (!board || !ownerCode) return;
+    setRefreshing(true);
+    setActionError(null);
+    try {
+      const updated = await fetchOwnerBoard(board.slug, ownerCode);
+      setBoard(updated);
+    } catch {
+      setActionError('No pudimos actualizar las tarjetas en este momento.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function handleToggleVisibility(card: BoardCardItem) {
+    if (!board || !ownerCode) return;
+    const nextHidden = !card.isHidden;
+    setActionError(null);
+    setTogglingIds((prev) => ({ ...prev, [card.id]: true }));
+
+    try {
+      const response = await fetch(`/api/cards/${encodeURIComponent(card.id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-owner-code': ownerCode,
+        },
+        body: JSON.stringify({ isHidden: nextHidden }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as
+        | (PatchCardResponse & { error?: string })
+        | null;
+
+      if (!response.ok || !payload?.ok) {
+        setActionError(
+          payload?.error ?? 'No se pudo cambiar la visibilidad de la tarjeta.'
+        );
+        return;
+      }
+
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              cards: prev.cards.map((item) =>
+                item.id === card.id ? { ...item, isHidden: payload.isHidden } : item
+              ),
+            }
+          : prev
+      );
+    } catch {
+      setActionError('Error de conexión al actualizar la tarjeta.');
+    } finally {
+      setTogglingIds((prev) => ({ ...prev, [card.id]: false }));
+    }
+  }
+
+  async function handleDownloadPng(card: BoardCardItem) {
+    if (!board) return;
+    setActionError(null);
+    setExportingIds((prev) => ({ ...prev, [card.id]: true }));
+    try {
+      const blob = await renderCardToPngBlob(card, board.title);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `tarjeta-${board.slug}-${card.id.slice(0, 8)}.png`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch {
+      setActionError('No pudimos generar el archivo PNG.');
+    } finally {
+      setExportingIds((prev) => ({ ...prev, [card.id]: false }));
+    }
+  }
+
+  function handleLockOut() {
+    setBoard(null);
+    setOwnerCode('');
+    setCodeInput('');
+    setActionError(null);
+  }
+
+  if (!board) {
+    return (
+      <div className="mx-auto w-full max-w-lg">
+        <div className="mb-6 flex items-center justify-between gap-2">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Volver al inicio</span>
+          </Link>
+        </div>
+
+        <form
+          onSubmit={handleUnlockSubmit}
+          className="rounded-3xl border border-amber-300/30 bg-[#0d1426]/90 p-5 shadow-2xl shadow-black/50 backdrop-blur-md sm:p-8"
+          noValidate
+        >
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-300/35 bg-amber-400/15 text-amber-200">
+              <KeyRound className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="font-display text-2xl font-semibold text-amber-50">
+                Abrir mi mural
+              </h1>
+              <p className="text-xs text-amber-100/75 sm:text-sm">
+                Lee tus tarjetas antes de medianoche, modera o descarga capturas PNG.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            <div>
+              <label
+                htmlFor="owner-slug"
+                className="block text-sm font-semibold text-amber-100"
+              >
+                Enlace o identificador (slug) del mural
+              </label>
+              <input
+                id="owner-slug"
+                name="slug"
+                type="text"
+                required
+                value={slugInput}
+                onChange={(event) => {
+                  setSlugInput(event.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder="Ej. deseos-familia-2026 o pega el enlace completo"
+                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-3 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="owner-code"
+                className="block text-sm font-semibold text-amber-100"
+              >
+                Código privado (10 caracteres)
+              </label>
+              <input
+                id="owner-code"
+                name="ownerCode"
+                type="text"
+                required
+                autoComplete="off"
+                value={codeInput}
+                onChange={(event) => {
+                  setCodeInput(event.target.value.toUpperCase());
+                  if (error) setError(null);
+                }}
+                placeholder="EJ. K7M9P2X4QR"
+                className="mt-1.5 w-full rounded-2xl border border-white/15 bg-black/35 px-4 py-3 font-mono text-base tracking-[0.16em] text-amber-100 uppercase placeholder:tracking-normal placeholder:text-amber-100/35 focus:border-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/50"
+              />
+            </div>
+          </div>
+
+          {error ? (
+            <div
+              role="alert"
+              className="mt-5 flex items-start gap-2 rounded-2xl border border-rose-400/40 bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-100 sm:text-sm"
+            >
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 px-5 py-3.5 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-105 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Verificando código...</span>
+              </>
+            ) : (
+              <>
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                <span>Entrar como propietario</span>
+              </>
+            )}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const themeMeta = THEME_META[board.theme] ?? THEME_META['gold-night'];
+  const visibleCount = board.cards.filter((c) => !c.isHidden).length;
+  const hiddenCount = board.cards.length - visibleCount;
+  const filteredCards = board.cards.filter((card) => {
+    if (filter === 'visible') return !card.isHidden;
+    if (filter === 'hidden') return Boolean(card.isHidden);
+    return true;
+  });
+
+  const shareUrl =
+    mounted && typeof window !== 'undefined'
+      ? `${window.location.origin}/m/${board.slug}`
+      : `/m/${board.slug}`;
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
+    `✨ Déjame una tarjeta en nuestro muro de Fin de Año "${board.title}":\n${shareUrl}`
+  )}`;
+
+  return (
+    <div className="mx-auto w-full max-w-5xl">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={handleLockOut}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Cambiar de mural</span>
+        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-white/10 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span>Actualizar</span>
+          </button>
+
+          <Link
+            href={`/m/${board.slug}`}
+            className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/35 bg-amber-400/15 px-3.5 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-400/25 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <span>Ver muro público</span>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Console Header */}
+      <section className="rounded-3xl border border-amber-300/25 bg-[#0d1426]/85 p-5 shadow-2xl backdrop-blur-md sm:p-7">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Modo propietario activo</span>
+              </span>
+              <span className="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs text-amber-100/80">
+                {themeMeta.label}
+              </span>
+            </div>
+            <h1 className="font-display mt-3 text-2xl font-semibold break-words text-amber-50 sm:text-3xl">
+              {board.title}
+            </h1>
+            <p className="mt-1 text-xs text-amber-100/75 sm:text-sm">
+              Puedes leer todas las tarjetas (incluso antes de medianoche), ocultar las que prefieras o exportarlas como imagen.
+            </p>
+          </div>
+
+          <div className="shrink-0">
+            <CountdownClock unlockAt={board.unlockAt} isUnlocked={board.isUnlocked} />
+          </div>
+        </div>
+
+        {/* Share bar & Stats */}
+        <div className="mt-6 flex flex-col gap-4 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <CopyButton
+              text={shareUrl}
+              label="Copiar enlace público"
+              variant="subtle"
+              size="sm"
+            />
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+            >
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Compartir por WhatsApp</span>
+            </a>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setFilter('all')}
+              className={`rounded-full border px-3 py-1 transition ${
+                filter === 'all'
+                  ? 'border-amber-300 bg-amber-400 text-slate-950'
+                  : 'border-white/15 bg-white/5 text-amber-100 hover:bg-white/10'
+              }`}
+            >
+              Todas ({board.cards.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('visible')}
+              className={`rounded-full border px-3 py-1 transition ${
+                filter === 'visible'
+                  ? 'border-emerald-300 bg-emerald-400 text-slate-950'
+                  : 'border-white/15 bg-white/5 text-emerald-200 hover:bg-white/10'
+              }`}
+            >
+              Visibles ({visibleCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('hidden')}
+              className={`rounded-full border px-3 py-1 transition ${
+                filter === 'hidden'
+                  ? 'border-rose-300 bg-rose-400 text-slate-950'
+                  : 'border-white/15 bg-white/5 text-rose-200 hover:bg-white/10'
+              }`}
+            >
+              Ocultas ({hiddenCount})
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {actionError ? (
+        <div
+          role="alert"
+          className="mt-4 rounded-2xl border border-rose-400/40 bg-rose-950/50 px-4 py-3 text-xs font-medium text-rose-100 sm:text-sm"
+        >
+          {actionError}
+        </div>
+      ) : null}
+
+      {/* Cards management grid */}
+      <section className="mt-6">
+        {filteredCards.length === 0 ? (
+          <div className="rounded-3xl border border-white/15 bg-white/[0.04] p-8 text-center">
+            <p className="font-display text-lg text-amber-100">
+              {board.cards.length === 0
+                ? 'Aún no hay tarjetas en este mural ✨'
+                : 'No hay tarjetas en este filtro.'}
+            </p>
+            <p className="mt-1 text-sm text-amber-100/70">
+              Comparte el enlace público para empezar a recibir mensajes de Fin de Año.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {filteredCards.map((card) => {
+              const meta = CARD_STYLE_META[card.style] ?? CARD_STYLE_META.classic;
+              const senderLabel = card.senderName?.trim() || ANONYMOUS_SENDER_LABEL;
+              const isToggling = Boolean(togglingIds[card.id]);
+              const isExporting = Boolean(exportingIds[card.id]);
+
+              return (
+                <article
+                  key={card.id}
+                  className={`flex flex-col justify-between rounded-2xl border p-5 shadow-lg transition ${
+                    meta.surfaceClass
+                  } ${card.isHidden ? 'opacity-70 ring-1 ring-rose-400/50' : ''}`}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-2.5 w-2.5 rounded-full ${meta.accentDot}`}
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs font-semibold opacity-80">
+                          {meta.label}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {card.isHidden ? (
+                          <span className="rounded-full border border-rose-300/45 bg-rose-950/70 px-2.5 py-0.5 text-[11px] font-bold text-rose-100">
+                            Oculta al público
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-emerald-400/35 bg-emerald-950/40 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-200">
+                            Visible
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="font-display mt-4 text-base leading-relaxed whitespace-pre-wrap break-words">
+                      {card.message ?? ''}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 border-t border-current/15 pt-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold">— {senderLabel}</span>
+                      <span className="opacity-70">{formatDate(card.createdAt)}</span>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleVisibility(card)}
+                        disabled={isToggling}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-current/25 bg-black/20 px-3 py-2 text-xs font-semibold transition hover:bg-black/35 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                      >
+                        {isToggling ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : card.isHidden ? (
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>{card.isHidden ? 'Mostrar' : 'Ocultar'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadPng(card)}
+                        disabled={isExporting}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                      >
+                        {isExporting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                        <span>Descargar PNG</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

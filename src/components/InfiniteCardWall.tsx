@@ -1,0 +1,815 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import {
+  Compass,
+  LayoutGrid,
+  Lock,
+  Orbit,
+  Pause,
+  Play,
+  Plus,
+  Sparkles,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  ANONYMOUS_SENDER_LABEL,
+  CARD_STYLE_META,
+  THEME_META,
+} from '@/lib/constants';
+import type { BoardCardItem, BoardTheme } from '@/lib/types';
+
+interface InfiniteCardWallProps {
+  cards: BoardCardItem[];
+  isUnlocked: boolean;
+  isOwner: boolean;
+  theme: BoardTheme;
+  onSelectCard: (card: BoardCardItem) => void;
+  onLeaveCard?: () => void;
+}
+
+interface CardNodeLayout {
+  baseX: number;
+  baseY: number;
+  tiltDeg: number;
+  bobSpeed: number;
+  bobAmpX: number;
+  bobAmpY: number;
+  phase: number;
+}
+
+const MIN_ZOOM = 0.65;
+const MAX_ZOOM = 1.45;
+
+function subscribeReducedMotion(callback: () => void) {
+  if (typeof window === 'undefined') {
+    return () => {};
+  }
+  const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
+  mql.addEventListener('change', callback);
+  return () => mql.removeEventListener('change', callback);
+}
+
+function getReducedMotionSnapshot() {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function usePrefersReducedMotion() {
+  return useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
+}
+
+function hashId(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function wrapCoordinate(delta: number, period: number): number {
+  const half = period / 2;
+  let wrapped = ((((delta + half) % period) + period) % period) - half;
+  if (wrapped >= half) {
+    wrapped -= period;
+  }
+  return wrapped;
+}
+
+function formatShortDate(timestamp: number): string {
+  return new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric',
+    month: 'short',
+  }).format(new Date(timestamp));
+}
+
+function computeConstellationLayout(cards: BoardCardItem[]): CardNodeLayout[] {
+  const goldenAngle = 2.399963229728653;
+  return cards.map((card, index) => {
+    const seed = hashId(card.id);
+    const jitterX = ((seed % 53) - 26) * 1.1;
+    const jitterY = (((seed >> 6) % 53) - 26) * 1.1;
+    const tiltDeg = (((seed >> 12) % 9) - 4) * 0.65;
+    const phase = ((seed >> 16) % 628) / 100;
+
+    if (index === 0) {
+      return {
+        baseX: jitterX * 0.45,
+        baseY: -12 + jitterY * 0.45,
+        tiltDeg,
+        bobSpeed: 0.65,
+        bobAmpX: 6,
+        bobAmpY: 8,
+        phase,
+      };
+    }
+
+    const radius = 215 * Math.sqrt(index + 0.55);
+    const angle = index * goldenAngle;
+
+    return {
+      baseX: Math.cos(angle) * radius + jitterX,
+      baseY: Math.sin(angle) * radius * 0.78 + jitterY,
+      tiltDeg,
+      bobSpeed: 0.55 + ((seed >> 4) % 5) * 0.08,
+      bobAmpX: 5 + ((seed >> 8) % 5),
+      bobAmpY: 7 + ((seed >> 11) % 6),
+      phase,
+    };
+  });
+}
+
+export function InfiniteCardWall({
+  cards,
+  isUnlocked,
+  isOwner,
+  theme,
+  onSelectCard,
+  onLeaveCard,
+}: InfiniteCardWallProps) {
+  const [viewMode, setViewMode] = useState<'infinite' | 'grid'>('infinite');
+  const [isPaused, setIsPaused] = useState(false);
+  const [zoomPercent, setZoomPercent] = useState(100);
+  const [isDraggingUI, setIsDraggingUI] = useState(false);
+
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const themeMeta = THEME_META[theme] ?? THEME_META['gold-night'];
+  const isLight = themeMeta.isLight;
+  const canRevealContent = isUnlocked || isOwner;
+
+  const layouts = useMemo(() => computeConstellationLayout(cards), [cards]);
+
+  const tilePeriod = useMemo(() => {
+    const count = Math.max(1, cards.length);
+    return {
+      w: Math.max(2600, Math.ceil(Math.sqrt(count + 1) * 520)),
+      h: Math.max(1900, Math.ceil(Math.sqrt(count + 1) * 410)),
+    };
+  }, [cards.length]);
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const gridPrimaryRef = useRef<HTMLDivElement | null>(null);
+  const gridParallaxRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const emptyCardRef = useRef<HTMLDivElement | null>(null);
+
+  const cameraRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const resetAnimRef = useRef<{ active: boolean }>({ active: false });
+  const hoveringCardRef = useRef(false);
+  const draggingRef = useRef<{
+    active: boolean;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    camStartX: number;
+    camStartY: number;
+    hasDragged: boolean;
+  }>({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    camStartX: 0,
+    camStartY: 0,
+    hasDragged: false,
+  });
+  const justDraggedRef = useRef(false);
+  const dragSuppressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+
+  useEffect(() => {
+    return () => {
+      if (dragSuppressTimeoutRef.current) {
+        clearTimeout(dragSuppressTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const applyZoom = useCallback((nextZoom: number) => {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
+    cameraRef.current.zoom = clamped;
+    setZoomPercent(Math.round(clamped * 100));
+  }, []);
+
+  const handleRecenter = useCallback(() => {
+    if (prefersReducedMotion) {
+      cameraRef.current.x = 0;
+      cameraRef.current.y = 0;
+      applyZoom(1);
+      return;
+    }
+    resetAnimRef.current.active = true;
+    applyZoom(1);
+  }, [applyZoom, prefersReducedMotion]);
+
+  // Continuous 60fps infinite movement + toroidal wrapping loop
+  useEffect(() => {
+    if (viewMode !== 'infinite') {
+      return;
+    }
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const elapsedSec = now / 1000;
+
+      const cam = cameraRef.current;
+
+      if (resetAnimRef.current.active) {
+        cam.x += (0 - cam.x) * Math.min(1, dt * 8);
+        cam.y += (0 - cam.y) * Math.min(1, dt * 8);
+        if (Math.abs(cam.x) < 0.6 && Math.abs(cam.y) < 0.6) {
+          cam.x = 0;
+          cam.y = 0;
+          resetAnimRef.current.active = false;
+        }
+      } else if (
+        !isPaused &&
+        !prefersReducedMotion &&
+        !draggingRef.current.active &&
+        !hoveringCardRef.current
+      ) {
+        // Gentle infinite organic drift across the constellation
+        cam.x += 13 * dt;
+        cam.y += Math.sin(elapsedSec * 0.25) * 6 * dt;
+      }
+
+      if (stageRef.current) {
+        stageRef.current.style.transform = `scale(${cam.zoom})`;
+      }
+
+      if (gridPrimaryRef.current) {
+        gridPrimaryRef.current.style.backgroundPosition = `${-cam.x * cam.zoom}px ${-cam.y * cam.zoom}px`;
+      }
+      if (gridParallaxRef.current) {
+        gridParallaxRef.current.style.backgroundPosition = `${-cam.x * 0.42 * cam.zoom}px ${-cam.y * 0.42 * cam.zoom}px`;
+      }
+
+      if (cards.length === 0 && emptyCardRef.current) {
+        const wx = wrapCoordinate(0 - cam.x, tilePeriod.w);
+        const wy = wrapCoordinate(0 - cam.y, tilePeriod.h);
+        const bobY =
+          !isPaused && !prefersReducedMotion
+            ? Math.sin(elapsedSec * 1.1) * 7
+            : 0;
+        emptyCardRef.current.style.transform = `translate3d(${wx}px, ${wy + bobY}px, 0) translate(-50%, -50%)`;
+      }
+
+      for (let i = 0; i < layouts.length; i += 1) {
+        const el = cardRefs.current[i];
+        if (!el) continue;
+        const layout = layouts[i];
+        const bobX =
+          !isPaused && !prefersReducedMotion
+            ? Math.sin(elapsedSec * layout.bobSpeed + layout.phase) * layout.bobAmpX
+            : 0;
+        const bobY =
+          !isPaused && !prefersReducedMotion
+            ? Math.cos(elapsedSec * layout.bobSpeed * 0.85 + layout.phase) *
+              layout.bobAmpY
+            : 0;
+
+        const wx = wrapCoordinate(layout.baseX + bobX - cam.x, tilePeriod.w);
+        const wy = wrapCoordinate(layout.baseY + bobY - cam.y, tilePeriod.h);
+
+        el.style.transform = `translate3d(${wx}px, ${wy}px, 0) translate(-50%, -50%) rotate(${layout.tiltDeg}deg)`;
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    viewMode,
+    isPaused,
+    prefersReducedMotion,
+    layouts,
+    cards.length,
+    tilePeriod.w,
+    tilePeriod.h,
+  ]);
+
+  // Wheel zoom listener
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || viewMode !== 'infinite') {
+      return;
+    }
+
+    function onWheel(event: WheelEvent) {
+      event.preventDefault();
+      const delta = -event.deltaY * 0.0012;
+      applyZoom(cameraRef.current.zoom + delta);
+    }
+
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onWheel);
+  }, [viewMode, applyZoom]);
+
+  function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 && event.pointerType === 'mouse') {
+      return;
+    }
+    resetAnimRef.current.active = false;
+    draggingRef.current = {
+      active: true,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      camStartX: cameraRef.current.x,
+      camStartY: cameraRef.current.y,
+      hasDragged: false,
+    };
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = draggingRef.current;
+    if (!drag.active || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    const distance = Math.hypot(dx, dy);
+
+    if (!drag.hasDragged && distance > 6) {
+      drag.hasDragged = true;
+      setIsDraggingUI(true);
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable
+      }
+    }
+
+    if (drag.hasDragged) {
+      const zoom = cameraRef.current.zoom;
+      cameraRef.current.x = drag.camStartX - dx / zoom;
+      cameraRef.current.y = drag.camStartY - dy / zoom;
+    }
+  }
+
+  function handlePointerUpOrCancel(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = draggingRef.current;
+    if (!drag.active || drag.pointerId !== event.pointerId) {
+      return;
+    }
+    if (drag.hasDragged) {
+      justDraggedRef.current = true;
+      if (dragSuppressTimeoutRef.current) {
+        clearTimeout(dragSuppressTimeoutRef.current);
+      }
+      dragSuppressTimeoutRef.current = setTimeout(() => {
+        justDraggedRef.current = false;
+      }, 140);
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+    }
+    drag.active = false;
+    drag.pointerId = null;
+    drag.hasDragged = false;
+    setIsDraggingUI(false);
+  }
+
+  function handleCardClick(card: BoardCardItem) {
+    if (justDraggedRef.current) {
+      return;
+    }
+    onSelectCard(card);
+  }
+
+  function renderCardContent(card: BoardCardItem, compact: boolean) {
+    const meta = CARD_STYLE_META[card.style] ?? CARD_STYLE_META.classic;
+    const senderLabel = card.senderName?.trim() || ANONYMOUS_SENDER_LABEL;
+
+    if (!canRevealContent) {
+      return (
+        <div
+          className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left shadow-lg transition group-hover:shadow-xl ${meta.envelopeClass}`}
+        >
+          {/* Decorative envelope flap lines */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 240 60"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute top-0 left-0 h-12 w-full opacity-35"
+          >
+            <path
+              d="M0,0 L120,48 L240,0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
+          </svg>
+
+          <div className="relative flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-current/20 bg-black/15 px-2.5 py-0.5 text-[11px] font-semibold">
+              <span
+                className={`h-2 w-2 rounded-full ${meta.accentDot}`}
+                aria-hidden="true"
+              />
+              <span>Tarjeta sellada</span>
+            </span>
+
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-amber-300/45 bg-rose-700/85 text-amber-100 shadow-sm">
+              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </div>
+
+          <div className="relative mt-4">
+            <p className="text-[11px] tracking-wide uppercase opacity-70">
+              Para abrir en Fin de Año
+            </p>
+            <p className="font-display mt-0.5 truncate text-base font-semibold">
+              De: {senderLabel}
+            </p>
+          </div>
+
+          <div className="relative mt-3 flex items-center justify-between border-t border-current/15 pt-2 text-[11px] opacity-75">
+            <span>{formatShortDate(card.createdAt)}</span>
+            <span className="font-semibold">Toca para ver</span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`relative flex h-full w-full flex-col justify-between overflow-hidden rounded-2xl border p-4 text-left shadow-lg transition group-hover:shadow-xl ${meta.surfaceClass}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`h-2 w-2 rounded-full ${meta.accentDot}`}
+              aria-hidden="true"
+            />
+            <span className="text-[11px] font-semibold opacity-80">
+              {meta.label}
+            </span>
+          </div>
+
+          {isOwner && card.isHidden ? (
+            <span className="rounded-full border border-rose-300/40 bg-rose-950/60 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+              Oculta
+            </span>
+          ) : (
+            <Sparkles className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+          )}
+        </div>
+
+        <p
+          className={`font-display mt-3 break-words leading-relaxed ${
+            compact ? 'line-clamp-4 text-sm' : 'line-clamp-5 text-base'
+          }`}
+        >
+          {card.message ?? ''}
+        </p>
+
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-current/15 pt-2.5 text-xs">
+          <span className="truncate font-semibold">— {senderLabel}</span>
+          <span className="shrink-0 text-[11px] opacity-70">
+            {formatShortDate(card.createdAt)}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section aria-label="Muro de tarjetas de Fin de Año" className="w-full">
+      {/* Toolbar & View Switcher */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Modo de visualización del muro"
+          className={`inline-flex rounded-2xl border p-1 ${
+            isLight
+              ? 'border-amber-900/20 bg-white/80'
+              : 'border-white/15 bg-white/5 backdrop-blur-sm'
+          }`}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'infinite'}
+            onClick={() => setViewMode('infinite')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
+              viewMode === 'infinite'
+                ? isLight
+                  ? 'bg-amber-900 text-amber-50 shadow-sm'
+                  : 'bg-amber-400 text-slate-950 shadow-sm'
+                : isLight
+                  ? 'text-stone-700 hover:bg-amber-100/60'
+                  : 'text-amber-100/80 hover:bg-white/10'
+            }`}
+          >
+            <Orbit className="h-4 w-4" aria-hidden="true" />
+            <span>Muro Infinito ✨</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewMode === 'grid'}
+            onClick={() => setViewMode('grid')}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 sm:text-sm ${
+              viewMode === 'grid'
+                ? isLight
+                  ? 'bg-amber-900 text-amber-50 shadow-sm'
+                  : 'bg-amber-400 text-slate-950 shadow-sm'
+                : isLight
+                  ? 'text-stone-700 hover:bg-amber-100/60'
+                  : 'text-amber-100/80 hover:bg-white/10'
+            }`}
+          >
+            <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+            <span>Vista Cuadrícula 🗂️</span>
+          </button>
+        </div>
+
+        {viewMode === 'infinite' ? (
+          <div
+            className={`flex flex-wrap items-center gap-1.5 rounded-2xl border px-2 py-1 ${
+              isLight
+                ? 'border-amber-900/20 bg-white/80 text-stone-800'
+                : 'border-white/15 bg-white/5 text-amber-100 backdrop-blur-sm'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => applyZoom(cameraRef.current.zoom - 0.15)}
+              aria-label="Alejar zoom"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl transition hover:bg-amber-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <ZoomOut className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <span className="min-w-[44px] text-center font-mono text-xs font-semibold">
+              {zoomPercent}%
+            </span>
+            <button
+              type="button"
+              onClick={() => applyZoom(cameraRef.current.zoom + 0.15)}
+              aria-label="Acercar zoom"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl transition hover:bg-amber-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <ZoomIn className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <span
+              aria-hidden="true"
+              className="mx-0.5 h-4 w-px bg-current opacity-20"
+            />
+
+            <button
+              type="button"
+              onClick={handleRecenter}
+              className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:bg-amber-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Centrar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPaused((prev) => !prev)}
+              aria-pressed={isPaused}
+              aria-label={
+                isPaused ? 'Reanudar movimiento' : 'Pausar movimiento'
+              }
+              className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition hover:bg-amber-400/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            >
+              {isPaused || prefersReducedMotion ? (
+                <>
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Mover</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Pausar</span>
+                </>
+              )}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Mode 1: Infinite Spatial Canvas */}
+      {viewMode === 'infinite' ? (
+        <div
+          ref={viewportRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUpOrCancel}
+          onPointerCancel={handlePointerUpOrCancel}
+          className={`relative h-[500px] w-full touch-none overflow-hidden rounded-3xl border shadow-2xl select-none sm:h-[580px] md:h-[640px] ${
+            isDraggingUI ? 'cursor-grabbing' : 'cursor-grab'
+          } ${
+            isLight
+              ? 'border-amber-900/20 bg-gradient-to-br from-[#fcf9f1] via-[#f5eedf] to-[#ebe0c8]'
+              : theme === 'midnight-blue'
+                ? 'border-sky-300/20 bg-gradient-to-br from-[#061126] via-[#0a1a38] to-[#0f2448]'
+                : theme === 'warm-spark'
+                  ? 'border-orange-300/20 bg-gradient-to-br from-[#190a12] via-[#260f1a] to-[#341614]'
+                  : 'border-amber-300/20 bg-gradient-to-br from-[#090e1d] via-[#0e152b] to-[#1a1816]'
+          }`}
+        >
+          {/* Parallax starry background layer */}
+          <div
+            ref={gridParallaxRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-60"
+            style={{
+              backgroundImage: isLight
+                ? 'radial-gradient(rgba(180, 83, 9, 0.22) 1.5px, transparent 1.5px)'
+                : 'radial-gradient(rgba(253, 224, 71, 0.35) 1.4px, transparent 1.4px)',
+              backgroundSize: '130px 130px',
+            }}
+          />
+
+          {/* Primary coordinate dot grid layer */}
+          <div
+            ref={gridPrimaryRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 opacity-50"
+            style={{
+              backgroundImage: isLight
+                ? 'radial-gradient(rgba(120, 113, 108, 0.18) 1px, transparent 1px)'
+                : 'radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px)',
+              backgroundSize: '52px 52px',
+            }}
+          />
+
+          {/* Centered infinite stage */}
+          <div
+            ref={stageRef}
+            className="absolute top-1/2 left-1/2 h-0 w-0"
+            style={{ transformOrigin: '0 0' }}
+          >
+            {cards.length === 0 ? (
+              <div
+                ref={emptyCardRef}
+                className="absolute top-0 left-0 w-[270px] sm:w-[310px]"
+                style={{ transform: 'translate3d(0px, 0px, 0) translate(-50%, -50%)' }}
+              >
+                <div
+                  className={`rounded-3xl border p-6 text-center shadow-2xl backdrop-blur-md ${
+                    isLight
+                      ? 'border-amber-900/20 bg-white/90 text-stone-900'
+                      : 'border-amber-300/35 bg-[#10182d]/90 text-amber-50'
+                  }`}
+                >
+                  <Sparkles
+                    className={`mx-auto h-7 w-7 ${
+                      isLight ? 'text-amber-700' : 'text-amber-300'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <h3 className="font-display mt-3 text-xl font-semibold">
+                    Este muro espera su primera tarjeta ✨
+                  </h3>
+                  <p
+                    className={`mt-2 text-xs leading-relaxed sm:text-sm ${
+                      isLight ? 'text-stone-600' : 'text-amber-100/75'
+                    }`}
+                  >
+                    Deja un mensaje especial para iniciar la cápsula de Fin de Año.
+                  </p>
+                  {onLeaveCard ? (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onLeaveCard();
+                      }}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:bg-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-200"
+                    >
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Dejar primera tarjeta</span>
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ) : (
+              cards.map((card, index) => {
+                const layout = layouts[index];
+                return (
+                  <button
+                    key={card.id}
+                    ref={(el) => {
+                      cardRefs.current[index] = el;
+                    }}
+                    type="button"
+                    onClick={() => handleCardClick(card)}
+                    onMouseEnter={() => {
+                      hoveringCardRef.current = true;
+                    }}
+                    onMouseLeave={() => {
+                      hoveringCardRef.current = false;
+                    }}
+                    onFocus={() => {
+                      hoveringCardRef.current = true;
+                    }}
+                    onBlur={() => {
+                      hoveringCardRef.current = false;
+                    }}
+                    aria-label={
+                      canRevealContent
+                        ? `Abrir tarjeta de ${card.senderName || ANONYMOUS_SENDER_LABEL}`
+                        : `Ver sobre sellado de ${card.senderName || ANONYMOUS_SENDER_LABEL}`
+                    }
+                    className="group absolute top-0 left-0 h-[184px] w-[224px] cursor-pointer rounded-2xl transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 sm:h-[196px] sm:w-[244px]"
+                    style={{
+                      transform: `translate3d(${layout.baseX}px, ${layout.baseY}px, 0) translate(-50%, -50%) rotate(${layout.tiltDeg}deg)`,
+                      willChange: 'transform',
+                    }}
+                  >
+                    {renderCardContent(card, true)}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Subtle bottom spatial gesture hint */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-3">
+            <span
+              className={`rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-md ${
+                isLight
+                  ? 'border-amber-900/15 bg-white/75 text-stone-700'
+                  : 'border-white/10 bg-black/45 text-amber-100/80'
+              }`}
+            >
+              Arrastra para explorar el muro infinito · Toca una tarjeta para abrir
+            </span>
+          </div>
+        </div>
+      ) : /* Mode 2: Accessible Responsive Grid */
+      cards.length === 0 ? (
+        <div
+          className={`rounded-3xl border p-8 text-center ${
+            isLight
+              ? 'border-amber-900/20 bg-white/85 text-stone-900'
+              : 'border-white/15 bg-white/[0.04] text-amber-50'
+          }`}
+        >
+          <Sparkles
+            className={`mx-auto h-7 w-7 ${
+              isLight ? 'text-amber-700' : 'text-amber-300'
+            }`}
+            aria-hidden="true"
+          />
+          <h3 className="font-display mt-3 text-xl font-semibold">
+            Este muro espera su primera tarjeta ✨
+          </h3>
+          <p
+            className={`mt-2 text-sm ${
+              isLight ? 'text-stone-600' : 'text-amber-100/75'
+            }`}
+          >
+            Sé la primera persona en dejar un mensaje de Fin de Año.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((card) => (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => onSelectCard(card)}
+              className="group min-h-[190px] w-full cursor-pointer rounded-2xl text-left transition-transform hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+            >
+              {renderCardContent(card, false)}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
