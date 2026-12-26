@@ -33,6 +33,14 @@ export interface CreateBoardResponse {
   theme: BoardTheme;
 }
 
+export interface PublicBoardSummary {
+  slug: string;
+  title: string;
+  theme: BoardTheme;
+  cardCount: number;
+  createdAt: number;
+}
+
 export interface BoardCardItem {
   id: string;
   senderName: string;

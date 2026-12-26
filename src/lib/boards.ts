@@ -33,6 +33,7 @@ import {
   type CreateBoardResponse,
   type CreateCardResponse,
   type PatchCardResponse,
+  type PublicBoardSummary,
 } from './types';
 import {
   sanitizeText,
@@ -307,6 +308,36 @@ export async function createBoard(
   }
 
   throw new Error('No se pudo generar un identificador único para el mural.');
+}
+
+export async function listPublicBoards(
+  nowOverride?: number
+): Promise<PublicBoardSummary[]> {
+  const now = nowOverride ?? Date.now();
+  const db = await getReadyDbClient();
+
+  const result = await db.execute({
+    sql: `SELECT
+            b.slug,
+            b.title,
+            b.theme,
+            b.created_at,
+            COALESCE(SUM(CASE WHEN c.is_hidden = 0 THEN 1 ELSE 0 END), 0) AS visible_cards
+          FROM boards b
+          LEFT JOIN cards c ON c.board_id = b.id
+          WHERE b.expires_at > ?
+          GROUP BY b.id
+          ORDER BY b.created_at DESC`,
+    args: [now],
+  });
+
+  return result.rows.map((row) => ({
+    slug: String(row.slug),
+    title: String(row.title),
+    theme: normalizeBoardTheme(row.theme),
+    cardCount: Number(row.visible_cards ?? 0),
+    createdAt: Number(row.created_at),
+  }));
 }
 
 export async function getBoardDetail(

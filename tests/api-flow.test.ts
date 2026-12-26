@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { NextRequest } from 'next/server';
-import { POST as createBoardHandler } from '@/app/api/boards/route';
+import {
+  GET as listBoardsHandler,
+  POST as createBoardHandler,
+} from '@/app/api/boards/route';
 import { GET as getBoardHandler } from '@/app/api/boards/[slug]/route';
 import { PATCH as patchCardHandler } from '@/app/api/cards/[id]/route';
 import { POST as createCardHandler } from '@/app/api/cards/route';
@@ -753,6 +756,27 @@ describe('API & Capsule End-to-End Flow', () => {
     assert.equal(cleanupPostJson.ok, true);
     assert.equal(cleanupPostJson.deletedBoards, 1);
     assert.equal(cleanupPostJson.deletedCards, 1);
+
+    // Public directory GET /api/boards lists active boards newest -> oldest without leaking secrets or hidden card counts
+    const listRes = await listBoardsHandler();
+    assert.equal(listRes.status, 200);
+    const listRaw = await listRes.text();
+    assert.equal(listRaw.includes('owner_hash'), false);
+    assert.equal(listRaw.includes(secretMessage1), false);
+    assert.equal(listRaw.includes(secretMessage2), false);
+    const listPayload = JSON.parse(listRaw) as {
+      boards: Array<{ slug: string; cardCount: number; createdAt: number }>;
+    };
+    assert.ok(listPayload.boards.length >= 3);
+    for (let i = 1; i < listPayload.boards.length; i += 1) {
+      assert.ok(
+        listPayload.boards[i - 1].createdAt >= listPayload.boards[i].createdAt
+      );
+    }
+    const createdInList = listPayload.boards.find(
+      (b) => b.slug === createdBoard.slug
+    );
+    assert.equal(createdInList?.cardCount, 1); // 1 visible, 1 hidden
 
     // Direct cleanupExpiredBoards(futureNow) purges future-expired active boards
     const futurePurge = await cleanupExpiredBoards(createdBoard.expiresAt + 1000);

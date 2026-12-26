@@ -19,12 +19,17 @@ import {
 } from '@/lib/card-export';
 import { THEME_META } from '@/lib/constants';
 import { shareOrDownloadImageBlob } from '@/lib/share-image';
-import type { BoardTheme } from '@/lib/types';
+import type { BoardTheme, PublicBoardSummary } from '@/lib/types';
 import { AuthorFooter } from './AuthorFooter';
 import { CafeModal } from './CafeModal';
 import { CreateBoardForm } from './CreateBoardForm';
 import { FestiveBackdrop } from './FestiveBackdrop';
+import { FestiveBoardsDirectory } from './FestiveBoardsDirectory';
 import { OpenMyBoardModal } from './OpenMyBoardModal';
+
+interface HomeClientProps {
+  initialBoards?: PublicBoardSummary[];
+}
 
 function getHomeThemeTokens(theme: BoardTheme) {
   if (theme === 'minimal-white') {
@@ -150,12 +155,20 @@ const STEPS = [
   },
 ] as const;
 
-export function HomeClient() {
+export function HomeClient({ initialBoards = [] }: HomeClientProps) {
   const [theme, setTheme] = useState<BoardTheme>('gold-night');
+  const [boards, setBoards] = useState<PublicBoardSummary[]>(initialBoards);
   const [cafeOpen, setCafeOpen] = useState(false);
   const [openBoardOpen, setOpenBoardOpen] = useState(false);
   const [sharingHomeStatus, setSharingHomeStatus] = useState(false);
   const [homeStatusNotice, setHomeStatusNotice] = useState<string | null>(null);
+
+  function handleBoardCreated(newBoard: PublicBoardSummary) {
+    setBoards((prev) => [
+      newBoard,
+      ...prev.filter((b) => b.slug !== newBoard.slug),
+    ]);
+  }
 
   async function handleShareHomeStatus() {
     setSharingHomeStatus(true);
@@ -253,8 +266,15 @@ export function HomeClient() {
 
         {/* Create Form (drives live atmosphere changes on the entire page) */}
         <section className="mx-auto mt-8 max-w-2xl sm:mt-10">
-          <CreateBoardForm theme={theme} onThemeChange={setTheme} />
+          <CreateBoardForm
+            theme={theme}
+            onThemeChange={setTheme}
+            onBoardCreated={handleBoardCreated}
+          />
         </section>
+
+        {/* Festive Showcase of All Created Murals (newest -> oldest) */}
+        <FestiveBoardsDirectory boards={boards} pageTheme={theme} />
 
         {/* 3-Step Visual Explanation */}
         <section

@@ -11,7 +11,6 @@ import {
   Crown,
   Eye,
   EyeOff,
-  Image as ImageIcon,
   KeyRound,
   Loader2,
   Lock,
@@ -23,6 +22,7 @@ import {
   BOARD_THEMES,
   type BoardTheme,
   type CreateBoardResponse,
+  type PublicBoardSummary,
 } from '@/lib/types';
 import {
   MAX_OWNER_PASSWORD_LENGTH,
@@ -47,6 +47,7 @@ function useIsMounted() {
 interface CreateBoardFormProps {
   theme?: BoardTheme;
   onThemeChange?: (theme: BoardTheme) => void;
+  onBoardCreated?: (board: PublicBoardSummary) => void;
 }
 
 function getFormSurfaceTokens(theme: BoardTheme) {
@@ -196,6 +197,7 @@ function getFormSurfaceTokens(theme: BoardTheme) {
 export function CreateBoardForm({
   theme: controlledTheme,
   onThemeChange,
+  onBoardCreated,
 }: CreateBoardFormProps) {
   const mounted = useIsMounted();
   const [title, setTitle] = useState('');
@@ -265,11 +267,20 @@ export function CreateBoardForm({
         return;
       }
 
+      const nowTs = Date.now();
       saveDeviceBoard({
         slug: payload.slug,
         title: payload.title,
         theme: payload.theme,
-        createdAt: Date.now(),
+        createdAt: nowTs,
+      });
+
+      onBoardCreated?.({
+        slug: payload.slug,
+        title: payload.title,
+        theme: payload.theme,
+        cardCount: 0,
+        createdAt: nowTs,
       });
 
       setCreated(payload);
@@ -312,7 +323,7 @@ export function CreateBoardForm({
       );
       if (outcome === 'downloaded') {
         setStatusImgNotice(
-          '¡Imagen vertical 9:16 descargada! Súbela directo a tu Estado de WhatsApp.'
+          '¡Imagen vertical 9:16 descargada! Súbela a tu Estado de WhatsApp y pega tu enlace.'
         );
       }
     } catch {
@@ -391,35 +402,32 @@ export function CreateBoardForm({
           </div>
 
           <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <a
-              href={inviteWhatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-            >
-              <Share2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Compartir por WhatsApp</span>
-            </a>
-
             <button
               type="button"
               onClick={() => void handleShareStatusInvite(created, shareUrl)}
               disabled={sharingStatusImg}
-              className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${createdTokens.secondaryBtn}`}
+              className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
             >
               {sharingStatusImg ? (
                 <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
               ) : (
-                <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <svg
+                  viewBox="0 0 32 32"
+                  fill="currentColor"
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                >
+                  <path d="M16.01 3.2C8.94 3.2 3.2 8.93 3.2 16c0 2.26.59 4.46 1.71 6.4L3.09 29l6.79-1.78a12.76 12.76 0 0 0 6.13 1.56h.01c7.06 0 12.8-5.73 12.8-12.79 0-3.42-1.33-6.63-3.75-9.04a12.72 12.72 0 0 0-9.06-3.75zm0 23.42h-.01a10.6 10.6 0 0 1-5.41-1.48l-.39-.23-4.03 1.06 1.08-3.93-.25-.4a10.58 10.58 0 0 1-1.63-5.64c0-5.86 4.77-10.63 10.64-10.63 2.84 0 5.51 1.11 7.52 3.12a10.56 10.56 0 0 1 3.11 7.51c0 5.87-4.77 10.62-10.63 10.62zm5.83-7.96c-.32-.16-1.89-.93-2.18-1.04-.29-.11-.5-.16-.72.16-.21.32-.83 1.04-1.01 1.25-.19.21-.37.24-.69.08-.32-.16-1.35-.5-2.57-1.59-.95-.85-1.59-1.89-1.78-2.21-.19-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.19.21-.32.32-.53.11-.21.05-.4-.03-.56-.08-.16-.72-1.73-.99-2.37-.26-.62-.52-.54-.72-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66s1.15 3.09 1.31 3.3c.16.21 2.26 3.45 5.47 4.84.76.33 1.36.53 1.82.68.77.24 1.47.21 2.02.13.62-.09 1.89-.77 2.16-1.52.27-.75.27-1.39.19-1.52-.08-.13-.29-.21-.61-.37z" />
+                </svg>
               )}
-              <span>Imagen vertical Estado (9:16)</span>
+              <span>Compartir por WhatsApp</span>
             </button>
 
             <a
               href={saveSelfWhatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 sm:col-span-2 ${
+              className={`inline-flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 ${
                 createdTheme.isLight
                   ? 'border-emerald-700/40 bg-emerald-100 text-emerald-950 hover:bg-emerald-200/80'
                   : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/25'
@@ -431,12 +439,21 @@ export function CreateBoardForm({
           </div>
 
           {statusImgNotice ? (
-            <p
+            <div
               role="status"
-              className="mt-3 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-center text-xs font-medium"
+              className="mt-3 flex flex-wrap items-center justify-center gap-2.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-center text-xs font-medium"
             >
-              {statusImgNotice}
-            </p>
+              <span>{statusImgNotice}</span>
+              <a
+                href={inviteWhatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Share2 className="h-3 w-3" aria-hidden="true" />
+                <span>Enviar enlace por texto</span>
+              </a>
+            </div>
           ) : null}
         </div>
 

@@ -54,7 +54,7 @@ interface CardNodeLayout {
   phase: number;
 }
 
-const MIN_ZOOM = 0.65;
+const MIN_ZOOM = 0.2;
 const MAX_ZOOM = 1.45;
 
 function hashId(input: string): number {
@@ -156,8 +156,8 @@ export function InfiniteCardWall({
   const tilePeriod = useMemo(() => {
     const count = Math.max(1, cards.length);
     return {
-      w: Math.max(2600, Math.ceil(Math.sqrt(count + 1) * 520)),
-      h: Math.max(1900, Math.ceil(Math.sqrt(count + 1) * 410)),
+      w: Math.max(6200, Math.ceil(Math.sqrt(count + 1) * 620)),
+      h: Math.max(4000, Math.ceil(Math.sqrt(count + 1) * 480)),
     };
   }, [cards.length]);
 

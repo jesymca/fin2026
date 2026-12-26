@@ -75,7 +75,9 @@ export function AdminDashboardClient() {
   // Dashboard data state
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchEditable, setSearchEditable] = useState(false);
   const [bannerNotice, setBannerNotice] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -150,8 +152,12 @@ export function AdminDashboardClient() {
     setLoadingOverview(true);
     setBannerError(null);
     try {
-      const response = await fetch('/api/admin/overview', {
+      const response = await fetch(`/api/admin/overview?_t=${Date.now()}`, {
         cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, max-age=0',
+          Pragma: 'no-cache',
+        },
       });
       if (response.status === 401) {
         setAuthenticated(false);
@@ -169,6 +175,7 @@ export function AdminDashboardClient() {
         return;
       }
       setOverview(payload);
+      setLastRefreshedAt(Date.now());
     } catch {
       setBannerError('Error de red al cargar los datos administrativos.');
     } finally {
@@ -181,12 +188,22 @@ export function AdminDashboardClient() {
     setBannerError(null);
     try {
       const response = await fetch(
-        `/api/admin/boards/${encodeURIComponent(boardId)}`,
-        { cache: 'no-store' }
+        `/api/admin/boards/${encodeURIComponent(boardId)}?_t=${Date.now()}`,
+        {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }
       );
       if (response.status === 401) {
         setAuthenticated(false);
         setOverview(null);
+        setSelectedBoard(null);
+        return;
+      }
+      if (response.status === 404) {
         setSelectedBoard(null);
         return;
       }
@@ -278,6 +295,8 @@ export function AdminDashboardClient() {
         return;
       }
 
+      setSearchQuery('');
+      setSearchEditable(false);
       setAuthenticated(true);
       setAdminUsername(payload.username ?? usernameInput.trim());
       setPasswordInput('');
@@ -856,8 +875,18 @@ export function AdminDashboardClient() {
       )
     : boards;
 
+  const isRefreshingAll = loadingOverview || loadingBoardDetail;
+
+  async function handleRefreshAdmin() {
+    const activeBoardId = selectedBoard?.id;
+    await Promise.all([
+      loadOverview(),
+      activeBoardId ? loadBoardDetail(activeBoardId) : Promise.resolve(),
+    ]);
+  }
+
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6">
+    <div key="admin-dashboard-view" className="mx-auto w-full max-w-6xl space-y-6">
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-amber-300/25 bg-[#0d1426]/90 p-5 shadow-xl backdrop-blur-md sm:p-6">
         <div className="flex items-center gap-3">
@@ -871,6 +900,9 @@ export function AdminDashboardClient() {
             <p className="text-xs text-amber-100/75">
               Sesión activa{adminUsername ? `: ${adminUsername}` : ''} · Control
               total de la cápsula
+              {lastRefreshedAt
+                ? ` · Sincronizado ${new Date(lastRefreshedAt).toLocaleTimeString('es-ES')}`
+                : ''}
             </p>
           </div>
         </div>
@@ -878,18 +910,15 @@ export function AdminDashboardClient() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              void loadOverview();
-              if (selectedBoard) void loadBoardDetail(selectedBoard.id);
-            }}
-            disabled={loadingOverview}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-white/10 disabled:opacity-50"
+            onClick={() => void handleRefreshAdmin()}
+            disabled={isRefreshingAll}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-white/10 disabled:opacity-50"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${loadingOverview ? 'animate-spin' : ''}`}
+              className={`h-3.5 w-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span>Actualizar</span>
+            <span>Actualizar todo</span>
           </button>
 
           <button
@@ -976,13 +1005,32 @@ export function AdminDashboardClient() {
               aria-hidden="true"
             />
             <input
-              type="search"
+              id="admin-board-filter-input"
+              name="fin2026-board-filter-query"
+              type="text"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
+              readOnly={!searchEditable}
+              onFocus={() => setSearchEditable(true)}
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Buscar mural por título o slug..."
               aria-label="Buscar mural por título o slug"
-              className="w-full rounded-2xl border border-white/15 bg-black/35 py-2.5 pr-4 pl-10 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none"
+              className="w-full rounded-2xl border border-white/15 bg-black/35 py-2.5 pr-9 pl-10 text-sm text-amber-50 placeholder:text-amber-100/40 focus:border-amber-300 focus:outline-none"
             />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Limpiar filtro"
+                className="absolute top-1/2 right-2.5 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/10 text-amber-100 hover:bg-white/20"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1044,6 +1092,23 @@ export function AdminDashboardClient() {
             selectedBoard ? 'lg:col-span-5' : 'lg:col-span-12'
           }`}
         >
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-amber-100/80">
+            <span className="font-semibold">
+              {normalizedSearch
+                ? `Mostrando ${filteredBoards.length} de ${boards.length} murales (filtro: "${searchQuery.trim()}")`
+                : `Todos los murales (${boards.length}) · Del más reciente al primero`}
+            </span>
+            {normalizedSearch ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="cursor-pointer rounded-full border border-amber-300/40 bg-amber-400/15 px-3 py-1 font-bold text-amber-200 transition hover:bg-amber-400/25"
+              >
+                Mostrar los {boards.length} murales
+              </button>
+            ) : null}
+          </div>
+
           {filteredBoards.length === 0 ? (
             <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-center text-sm text-amber-100/70">
               {boards.length === 0
@@ -1168,6 +1233,18 @@ export function AdminDashboardClient() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadBoardDetail(selectedBoard.id)}
+                  disabled={loadingBoardDetail}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-white/10 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${loadingBoardDetail ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  <span>Actualizar tarjetas</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {

@@ -214,6 +214,39 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
       assert.ok(src.includes('EnvelopeCard3D'), `${rel} should use EnvelopeCard3D`);
       assert.ok(src.includes('Abrir todas'), `${rel} should support Abrir todas`);
     }
+
+    const wallSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/InfiniteCardWall.tsx'),
+      'utf8'
+    );
+    assert.ok(wallSrc.includes('const MIN_ZOOM = 0.2;'));
+
+    const createFormSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CreateBoardForm.tsx'),
+      'utf8'
+    );
+    assert.ok(
+      createFormSrc.includes(
+        '¡Imagen vertical 9:16 descargada! Súbela a tu Estado de WhatsApp y pega tu enlace.'
+      )
+    );
+    assert.equal(
+      createFormSrc.includes('Imagen vertical Estado (9:16)'),
+      false
+    );
+
+    const homeSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/HomeClient.tsx'),
+      'utf8'
+    );
+    assert.ok(homeSrc.includes('FestiveBoardsDirectory'));
+
+    const adminSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/AdminDashboardClient.tsx'),
+      'utf8'
+    );
+    assert.ok(adminSrc.includes('fin2026-board-filter-query'));
+    assert.ok(adminSrc.includes('/api/admin/overview?_t='));
   });
 
   it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {

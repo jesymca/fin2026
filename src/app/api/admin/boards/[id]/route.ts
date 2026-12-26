@@ -32,7 +32,10 @@ export async function GET(
 
     return NextResponse.json(board, {
       status: 200,
-      headers: { 'Cache-Control': 'no-store' },
+      headers: {
+        'Cache-Control': 'private, no-cache, no-store, max-age=0, must-revalidate',
+        Pragma: 'no-cache',
+      },
     });
   } catch (error: unknown) {
     console.error('Error en GET /api/admin/boards/[id]:', error);

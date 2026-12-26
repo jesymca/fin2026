@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { BoardValidationError, createBoard } from '@/lib/boards';
+import {
+  BoardValidationError,
+  createBoard,
+  listPublicBoards,
+} from '@/lib/boards';
 import { DEFAULT_UNLOCK_MS } from '@/lib/constants';
 import { getAppBaseUrl } from '@/lib/env';
 import { checkBoardRateLimit, extractClientIp } from '@/lib/rate-limit';
@@ -7,6 +11,27 @@ import { createBoardSchema, getFirstZodError } from '@/lib/validation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    const boards = await listPublicBoards();
+    return NextResponse.json(
+      { boards },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-cache, no-store, max-age=0, must-revalidate',
+        },
+      }
+    );
+  } catch (error: unknown) {
+    console.error('Error en GET /api/boards:', error);
+    return NextResponse.json(
+      { error: 'Error interno al listar los murales.' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
+  }
+}
 
 export async function POST(request: NextRequest) {
   try {
