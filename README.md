@@ -1,6 +1,6 @@
 # Tarjetas de Fin de Año · Cápsula Infinita (2026 — 2027)
 
-Aplicación web estacional para crear un **muro/cápsula con movimiento infinito** de Fin de Año en segundos —sin registro ni correos—, eligiendo tu propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), compartirlo por WhatsApp para recibir tarjetas selladas y desbloquearlas juntas el **31 de diciembre a la medianoche (`00:00`, `-04:00`)**.
+Aplicación web estacional para crear un **muro/cápsula con movimiento infinito** de Fin de Año en segundos —sin registro ni correos—, eligiendo tu propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), compartirlo por WhatsApp para recibir tarjetas selladas y desbloquearlas juntas el **31 de diciembre al sonar el cañonazo (`2027-01-01T00:00:00-04:00`)**.
 
 Hecho y mantenido por **José Herrera**.
 
@@ -10,7 +10,7 @@ Hecho y mantenido por **José Herrera**.
 
 - **Enlaces cortos de 4 caracteres (`/{slug}`):** Al crear un mural en `/` escribes **Tu nombre**, eliges la atmósfera visual (cambiando toda la pantalla en vivo con vista previa), defines tu **clave privada** (4–64 caracteres) y obtienes un enlace corto sin ambiguos (`0/o/1/i/l`), además de guardarse localmente en el dispositivo para autocompletarse en **«Abrir mi mural»**.
 - **Muro Infinito (`/` y `/{slug}`):** Lienzo espacial interactivo a 60 fps con deriva continua, arrastre infinito, zoom, botón para recentrar, soporte `prefers-reduced-motion` y **Vista Cuadrícula** accesible.
-- **Privacidad estricta hasta el 31 de diciembre y solo para el propietario:** Todas las tarjetas permanecen selladas hasta el **31 de diciembre de 2026 a las 00:00** (`DEFAULT_UNLOCK_MS`), incluso para el dueño. Una vez abiertas, **únicamente el propietario** (con su clave privada) puede leer los mensajes; los visitantes externos nunca ven los textos de otro mural.
+- **Privacidad estricta hasta el cañonazo del 31 de diciembre y solo para el propietario:** Todas las tarjetas permanecen selladas hasta el **31 de diciembre al sonar el cañonazo** (`2027-01-01T00:00:00-04:00`, `DEFAULT_UNLOCK_MS`), incluso para el dueño. Una vez abiertas, **únicamente el propietario** (con su clave privada) puede leer los mensajes; los visitantes externos nunca ven los textos de otro mural.
 - **Modal «Abrir mi mural» + «Este es mi mural» + `/abrir`:** El botón **«Abrir mi mural»** autocompleta el enlace creado desde ese dispositivo (solo pide la contraseña y, si es incorrecta, muestra los murales creados desde ese teléfono/navegador). Dentro del mural también está **«Este es mi mural»**, y el propietario no puede enviarse tarjetas a sí mismo.
 - **Previsualización de paleta y animación 3D al enviar (`LeaveCardModal`):** Al elegir entre los 6 diseños de tarjeta toda la hoja cambia de paleta en vivo, y al enviar se ejecuta un plegado 3D (`idle → folding → sent`, GPU-only con `perspective: 1100px`, destello dorado y respaldo automático si falla la red).
 - **Sobres 3D interactivos y «Abrir todas» (`EnvelopeCard3D`):** Al desbloquearse el 31 de diciembre en `/abrir`, en «Abrir mi mural» y en `/{slug}`, cada tarjeta comienza como un sobre sellado con solapa triangular 3D (`sealed → opening → revealed`, con apertura escalonada en «Abrir todas», soporte de teclado `Enter`/`Space` y reducción a `fade` de `150 ms` con `prefers-reduced-motion: reduce`).

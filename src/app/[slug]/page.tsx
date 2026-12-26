@@ -33,7 +33,7 @@ export async function generateMetadata({
 
   const description = board.isUnlocked
     ? `${cardsLabel}. Déjale un mensaje de Fin de Año a ${board.title}. Las tarjetas son privadas solo para su propietario.`
-    : `${cardsLabel}. Déjale un mensaje de Fin de Año a ${board.title}. Solo podrá leerlos el 31 de diciembre a medianoche.`;
+    : `${cardsLabel}. Déjale un mensaje de Fin de Año a ${board.title}. Solo podrá leerlos el 31 de diciembre al sonar el cañonazo.`;
 
   return {
     title: `Déjale un mensaje a ${board.title}`,

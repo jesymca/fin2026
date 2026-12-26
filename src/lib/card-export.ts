@@ -294,7 +294,7 @@ export async function renderCardToPngBlob(
   ctx.fillText('✦', width / 2, dividerY + 8);
 
   // Main written message ("el escrito")
-  const message = card.message ?? 'Tarjeta sellada hasta el 31 de diciembre';
+  const message = card.message ?? 'Tarjeta sellada hasta el cañonazo del 31';
   const fontSize = isStatus
     ? message.length > 280
       ? 38
@@ -456,7 +456,7 @@ export async function renderBoardStatusInvitePngBlob(
   ctx.font = '500 36px system-ui, -apple-system, sans-serif';
   const subLines = wrapCanvasText(
     ctx,
-    'Escribe un deseo o recuerdo especial. Solo podrá leerlo el 31 de diciembre a medianoche.',
+    'Escribe un deseo o recuerdo especial. Solo podrá leerlo el 31 de diciembre al sonar el cañonazo.',
     width - 210
   );
   subLines.forEach((line, idx) => {
@@ -566,7 +566,7 @@ export async function renderHomeStatusInvitePngBlob(): Promise<Blob> {
   ctx.font = '500 36px system-ui, -apple-system, sans-serif';
   const subLines = wrapCanvasText(
     ctx,
-    'Recibe tarjetas privadas de tus amigos y familia. Se abren el 31 de diciembre a medianoche.',
+    'Recibe tarjetas privadas de tus amigos y familia. Se abren el 31 de diciembre al sonar el cañonazo.',
     width - 210
   );
   subLines.forEach((line, idx) => {

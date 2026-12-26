@@ -860,10 +860,10 @@ export function OpenMyBoardModal({
                     />
                     <p>
                       <strong className="font-semibold text-amber-200">
-                        Sellado hasta el 31 de diciembre a las 00:00:
+                        Sellado hasta el 31 de diciembre al sonar el cañonazo:
                       </strong>{' '}
-                      los mensajes se revelarán únicamente para ti al llegar la
-                      medianoche. Nadie más podrá leerlos.
+                      los mensajes se revelarán únicamente para ti al terminar el
+                      2026. Nadie más podrá leerlos.
                     </p>
                   </div>
                 ) : null}
@@ -1008,7 +1008,7 @@ export function OpenMyBoardModal({
                                   aria-hidden="true"
                                 />
                                 <p className="text-xs leading-relaxed opacity-85">
-                                  Mensaje sellado hasta el 31 de diciembre a las 00:00.
+                                  Mensaje sellado hasta el 31 de diciembre al sonar el cañonazo.
                                 </p>
                               </div>
                             </div>

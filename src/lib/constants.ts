@@ -1,6 +1,7 @@
 import type { BoardTheme, CardStyle } from './types';
 
-export const DEFAULT_UNLOCK_ISO = '2026-12-31T00:00:00-04:00';
+// Justo al terminar el 31 de diciembre de 2026, al sonar el cañonazo (00:00:00 del 01/01/2027, hora Venezuela UTC-4)
+export const DEFAULT_UNLOCK_ISO = '2027-01-01T00:00:00-04:00';
 export const DEFAULT_UNLOCK_MS = Date.parse(DEFAULT_UNLOCK_ISO);
 export const BOARD_RETENTION_DAYS = 30;
 export const BOARD_RETENTION_MS = BOARD_RETENTION_DAYS * 24 * 60 * 60 * 1000;

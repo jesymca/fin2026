@@ -242,8 +242,8 @@ export default async function Image({ params }: OgProps) {
               }}
             >
               {found
-                ? 'Escribe un deseo o recuerdo especial. Solo podrá leerlo el 31 de diciembre a medianoche.'
-                : 'Recibe mensajes privados de Fin de Año para abrir el 31 de diciembre.'}
+                ? 'Escribe un deseo o recuerdo especial. Solo podrá leerlo el 31 de diciembre al sonar el cañonazo.'
+                : 'Recibe mensajes privados de Fin de Año para abrir el 31 al sonar el cañonazo.'}
             </div>
 
             {/* Count pill */}

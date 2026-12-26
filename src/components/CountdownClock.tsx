@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Calendar, Clock, Sparkles, Unlock } from 'lucide-react';
+import { DEFAULT_UNLOCK_MS } from '@/lib/constants';
 
 interface CountdownClockProps {
   unlockAt: number;
@@ -49,33 +50,45 @@ export function CountdownClock({
 }: CountdownClockProps) {
   const mounted = useIsMounted();
   const [now, setNow] = useState<number>(() => Date.now());
-  const unlockedNotifiedRef = useRef(isUnlocked);
+  const retryAttemptsRef = useRef(0);
+  const lastRetryAtRef = useRef(0);
 
   useEffect(() => {
     if (isUnlocked) {
+      retryAttemptsRef.current = 0;
       return;
     }
 
-    if (Date.now() >= unlockAt) {
-      unlockedNotifiedRef.current = true;
-      return;
-    }
+    const triggerSyncIfDue = (current: number) => {
+      if (current < unlockAt || !onUnlocked) {
+        return;
+      }
+      // Reintenta cada 2.5 s (hasta 12 veces = 30 s) por si el reloj local va unos segundos adelante del servidor
+      if (
+        retryAttemptsRef.current < 12 &&
+        current - lastRetryAtRef.current >= 2500
+      ) {
+        retryAttemptsRef.current += 1;
+        lastRetryAtRef.current = current;
+        onUnlocked();
+      }
+    };
+
+    triggerSyncIfDue(Date.now());
 
     const interval = setInterval(() => {
       const current = Date.now();
       setNow(current);
-      if (current >= unlockAt && !unlockedNotifiedRef.current) {
-        unlockedNotifiedRef.current = true;
-        onUnlocked?.();
-      }
+      triggerSyncIfDue(current);
     }, 1000);
 
     return () => clearInterval(interval);
   }, [unlockAt, isUnlocked, onUnlocked]);
 
-  const effectiveUnlocked = isUnlocked || (mounted && now >= unlockAt);
+  const isDefaultCanonazo = unlockAt === DEFAULT_UNLOCK_MS;
+  const reachedLocalZero = mounted && now >= unlockAt;
 
-  if (effectiveUnlocked) {
+  if (isUnlocked) {
     return (
       <div
         className={`inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold shadow-sm ${
@@ -87,10 +100,25 @@ export function CountdownClock({
         <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
           {isOwner
-            ? '¡Cápsula abierta solo para ti! Feliz Fin de Año'
-            : '¡Llegó el 31 de diciembre! Solo el propietario puede abrir los mensajes'}
+            ? '¡Feliz Año Nuevo 2027! Cápsula abierta solo para ti'
+            : '¡Sonó el cañonazo! Solo el propietario puede abrir los mensajes'}
         </span>
         <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+      </div>
+    );
+  }
+
+  if (reachedLocalZero) {
+    return (
+      <div
+        className={`inline-flex flex-wrap items-center justify-center gap-2 rounded-2xl border px-4 py-2.5 text-sm font-semibold shadow-sm ${
+          isLight
+            ? 'border-amber-700/30 bg-amber-100/90 text-amber-950'
+            : 'border-amber-300/45 bg-amber-400/15 text-amber-100'
+        }`}
+      >
+        <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>¡Sonó el cañonazo! Sincronizando apertura con el servidor...</span>
       </div>
     );
   }
@@ -105,7 +133,11 @@ export function CountdownClock({
         }`}
       >
         <Calendar className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>Apertura programada: {formatStaticDate(unlockAt)} (VET)</span>
+        <span>
+          {isDefaultCanonazo
+            ? 'Apertura: 31 de diciembre al sonar el cañonazo (00:00 VET)'
+            : `Apertura programada: ${formatStaticDate(unlockAt)} (VET)`}
+        </span>
       </div>
     );
   }
@@ -159,7 +191,11 @@ export function CountdownClock({
         }`}
       >
         <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>Se abre el {formatLocalDate(unlockAt)}</span>
+        <span>
+          {isDefaultCanonazo
+            ? 'Se abre el 31 de diciembre al sonar el cañonazo (00:00 · hora Venezuela)'
+            : `Se abre el ${formatLocalDate(unlockAt)}`}
+        </span>
       </p>
     </div>
   );

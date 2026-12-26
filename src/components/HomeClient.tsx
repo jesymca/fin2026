@@ -143,9 +143,9 @@ const STEPS = [
   },
   {
     number: '03',
-    title: 'Ábrelas solo tú el 31 de diciembre y publícalas',
+    title: 'Ábrelas solo tú el 31 al sonar el cañonazo',
     description:
-      'Tus mensajes son 100% privados: nadie más los puede leer. El 31 a las 00:00 ábrelos con tu clave y compártelos como hoja escrita en tus Estados de WhatsApp.',
+      'Tus mensajes son 100% privados: nadie más los puede leer. El 31 de diciembre al sonar el cañonazo ábrelos con tu clave y compártelos como hoja escrita en tus Estados de WhatsApp.',
     icon: Clock,
   },
 ] as const;
@@ -246,8 +246,8 @@ export function HomeClient() {
             className={`mx-auto mt-4 max-w-2xl text-sm leading-relaxed transition-colors duration-500 sm:text-base ${tokens.muted}`}
           >
             Crea tu cápsula con enlace corto y tu propia clave, recibe tarjetas
-            selladas de tus seres queridos y ábranlas juntos el 31 de diciembre a
-            medianoche.
+            selladas de tus seres queridos y ábrelas el 31 de diciembre al sonar
+            el cañonazo.
           </p>
         </section>
 

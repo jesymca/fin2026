@@ -307,7 +307,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                 Abrir mi mural
               </h1>
               <p className="text-xs text-amber-100/75 sm:text-sm">
-                Gestiona tus sobres y, a partir del 31 de diciembre a las 00:00, lee en privado tus tarjetas y compártelas en WhatsApp.
+                Gestiona tus sobres y, el 31 de diciembre al sonar el cañonazo, lee en privado tus tarjetas y compártelas en WhatsApp.
               </p>
             </div>
           </div>
@@ -532,7 +532,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
             <p className="mt-1 text-xs text-amber-100/75 sm:text-sm">
               {board.isUnlocked
                 ? 'Tus tarjetas ya están abiertas solo para ti. Compártelas como hoja escrita en tus Estados de WhatsApp.'
-                : 'Tus tarjetas permanecerán selladas hasta el 31 de diciembre a las 00:00 (solo tú podrás leerlas).'}
+                : 'Tus tarjetas permanecerán selladas hasta el 31 de diciembre al sonar el cañonazo (solo tú podrás leerlas).'}
             </p>
           </div>
 
@@ -665,11 +665,12 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
           />
           <p>
             <strong className="font-semibold text-amber-200">
-              Sobres sellados hasta el 31 de diciembre a las 00:00:
+              Sobres sellados hasta el 31 de diciembre al sonar el cañonazo:
             </strong>{' '}
             para mantener la magia del Fin de Año, los mensajes permanecerán
-            cerrados hasta medianoche. Cuando se abran, solo tú podrás leerlos y
-            publicarlos como hoja escrita en tus Estados de WhatsApp.
+            cerrados hasta el último segundo del 2026. Al sonar el cañonazo, solo
+            tú podrás abrirlos y publicarlos como hoja escrita en tus Estados de
+            WhatsApp.
           </p>
         </div>
       ) : null}
@@ -806,7 +807,7 @@ export function OwnerPortalClient({ initialSlug = '' }: OwnerPortalClientProps) 
                         aria-hidden="true"
                       />
                       <p className="text-xs leading-relaxed opacity-85 sm:text-sm">
-                        Mensaje sellado hasta el 31 de diciembre a las 00:00.
+                        Mensaje sellado hasta el 31 de diciembre al sonar el cañonazo.
                       </p>
                     </div>
                   </div>

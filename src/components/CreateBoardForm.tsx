@@ -329,7 +329,7 @@ export function CreateBoardForm({
         ? `${window.location.origin}/${created.slug}`
         : created.publicUrl || `/${created.slug}`;
     const inviteWhatsappHref = `https://wa.me/?text=${encodeURIComponent(
-      `✨ Creé mi mural de Fin de Año (${created.title}). Déjame una tarjeta antes de medianoche:\n${shareUrl}`
+      `✨ Creé mi mural de Fin de Año (${created.title}). Déjame una tarjeta antes del cañonazo del 31:\n${shareUrl}`
     )}`;
     const saveSelfWhatsappHref = `https://wa.me/?text=${encodeURIComponent(
       `📌 Link de mi mural de Fin de Año (${created.title}):\n${shareUrl}\n\nEntra y toca "Este es mi mural" con tu clave privada para abrir o moderar tus mensajes.`
@@ -353,7 +353,7 @@ export function CreateBoardForm({
           </h2>
           <p className={`mt-1.5 text-xs sm:text-sm ${createdTokens.muted}`}>
             Atmósfera: <strong>{createdTheme.label}</strong> · Apertura: 31 de
-            diciembre (00:00)
+            diciembre al sonar el cañonazo
           </p>
         </div>
 
@@ -450,9 +450,9 @@ export function CreateBoardForm({
           </p>
           <p className="mt-1">
             Nadie más podrá leer tus tarjetas. El{' '}
-            <strong>31 de diciembre a las 00:00</strong>, entra a tu mural y
-            pulsa <strong>«Este es mi mural»</strong> con tu clave privada para
-            leerlas y publicarlas en tus Estados de WhatsApp.
+            <strong>31 de diciembre al sonar el cañonazo</strong>, entra a tu
+            mural y pulsa <strong>«Este es mi mural»</strong> con tu clave
+            privada para leerlas y publicarlas en tus Estados de WhatsApp.
           </p>
         </div>
 
@@ -510,7 +510,7 @@ export function CreateBoardForm({
         <span>
           Todas las tarjetas se abrirán juntas el{' '}
           <strong className={tokens.bannerStrong}>
-            31 de diciembre a la medianoche (00:00)
+            31 de diciembre al sonar el cañonazo
           </strong>
           .
         </span>
@@ -682,7 +682,7 @@ export function CreateBoardForm({
                 {previewName}
               </p>
               <p className="text-xs opacity-75">
-                Déjame una tarjeta antes del 31 de diciembre
+                Déjame una tarjeta antes del cañonazo del 31 de diciembre
               </p>
             </div>
 

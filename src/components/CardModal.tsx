@@ -342,10 +342,10 @@ export function CardModal({
 
             <h3 className="font-display mt-4 text-xl font-semibold sm:text-2xl">
               {isOwner
-                ? 'Tarjeta sellada hasta el 31 de diciembre'
+                ? 'Tarjeta sellada hasta el cañonazo del 31'
                 : isUnlocked
                   ? 'Mensaje privado del propietario'
-                  : 'Tarjeta sellada hasta el 31 de diciembre'}
+                  : 'Tarjeta sellada hasta el cañonazo del 31'}
             </h3>
             <p className="mt-2 max-w-sm text-sm leading-relaxed opacity-85">
               {isOwner ? (
@@ -353,7 +353,8 @@ export function CardModal({
                   Dejada con cariño por <strong>{senderLabel}</strong> el{' '}
                   {formatCardDate(card.createdAt)}. Todos tus mensajes se
                   desbloquearán automáticamente el{' '}
-                  <strong>31 de diciembre a las 00:00</strong> solo para ti.
+                  <strong>31 de diciembre al sonar el cañonazo</strong> solo
+                  para ti.
                 </>
               ) : isUnlocked ? (
                 <>
@@ -365,7 +366,7 @@ export function CardModal({
                 <>
                   Dejada con cariño por <strong>{senderLabel}</strong> el{' '}
                   {formatCardDate(card.createdAt)}. Permanecerá sellada hasta el
-                  31 de diciembre a medianoche y solo podrá leerla el
+                  31 de diciembre al sonar el cañonazo y solo podrá leerla el
                   propietario.
                 </>
               )}

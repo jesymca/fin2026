@@ -156,8 +156,8 @@ export default function Image() {
                 maxWidth: '330px',
               }}
             >
-              Recibe tarjetas privadas de tus amigos y familia. Se abren juntas
-              el 31 de diciembre a medianoche.
+              Recibe tarjetas privadas de tus amigos y familia. Se abren el 31
+              de diciembre al sonar el cañonazo.
             </div>
 
             <div

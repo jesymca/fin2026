@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import {
+  DEFAULT_UNLOCK_ISO,
   DEFAULT_UNLOCK_MS,
   MAX_MESSAGE_LENGTH,
   MAX_OWNER_PASSWORD_LENGTH,
@@ -279,6 +280,11 @@ describe('Zod validation schemas', () => {
     assert.equal(adminDefault.success, true);
     if (adminDefault.success) {
       assert.equal(adminDefault.data.slug, undefined);
+      assert.equal(DEFAULT_UNLOCK_ISO, '2027-01-01T00:00:00-04:00');
+      assert.equal(
+        adminDefault.data.unlockAt,
+        Date.parse('2027-01-01T00:00:00-04:00')
+      );
       assert.equal(adminDefault.data.unlockAt, DEFAULT_UNLOCK_MS);
     }
 
@@ -287,14 +293,14 @@ describe('Zod validation schemas', () => {
       theme: 'warm-spark',
       ownerPassword: 'clave-custom',
       slug: '  FIESTA-2026 ',
-      unlockAt: '2026-12-31T00:00:00-04:00',
+      unlockAt: '2027-01-01T00:00:00-04:00',
     });
     assert.equal(adminCustom.success, true);
     if (adminCustom.success) {
       assert.equal(adminCustom.data.slug, 'fiesta-2026');
       assert.equal(
         adminCustom.data.unlockAt,
-        Date.parse('2026-12-31T00:00:00-04:00')
+        Date.parse('2027-01-01T00:00:00-04:00')
       );
     }
 

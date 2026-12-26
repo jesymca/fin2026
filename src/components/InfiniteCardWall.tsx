@@ -461,7 +461,7 @@ export function InfiniteCardWall({
             <p className="text-[11px] tracking-wide uppercase opacity-70">
               {isUnlocked
                 ? 'Solo visible para el propietario'
-                : 'Se abre el 31 de diciembre'}
+                : 'Se abre el 31 al sonar el cañonazo'}
             </p>
             <p className="font-display mt-0.5 truncate text-base font-semibold">
               De: {senderLabel}

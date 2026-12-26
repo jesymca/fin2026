@@ -391,7 +391,7 @@ export function LeaveCardModal({
               <p className={`mt-2 max-w-sm text-sm leading-relaxed ${palette.muted}`}>
                 {isUnlocked
                   ? 'Tu sobre ya llegó al mural. Solo su propietario podrá abrirlo y leer tu mensaje con su clave privada.'
-                  : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre a medianoche (solo visible para el propietario).'}
+                  : 'Tu sobre ya flota en el muro infinito y permanecerá sellado hasta el 31 de diciembre al sonar el cañonazo (solo visible para el propietario).'}
               </p>
               <div className="mt-6 flex w-full flex-col gap-2.5 sm:flex-row">
                 <button

@@ -280,7 +280,7 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
       : `/${board.slug}`;
 
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(
-    `✨ Deja una tarjeta en nuestro muro de Fin de Año "${board.title}" antes de medianoche:\n${shareUrl}`
+    `✨ Deja una tarjeta en nuestro muro de Fin de Año "${board.title}" antes del cañonazo del 31:\n${shareUrl}`
   )}`;
 
   const visibleCount = board.cards.filter((c) => !c.isHidden).length;
@@ -356,7 +356,7 @@ export function BoardPublicClient({ initialBoard }: BoardPublicClientProps) {
               <span className="hidden opacity-85 sm:inline">
                 {board.isUnlocked
                   ? '(¡Cápsula abierta solo para ti! Toca cualquier tarjeta para leerla y compartirla en WhatsApp)'
-                  : '(Tus mensajes están sellados hasta el 31 de diciembre a las 00:00 · Solo tú podrás leerlos)'}
+                  : '(Tus mensajes están sellados hasta el 31 de diciembre al sonar el cañonazo · Solo tú podrás leerlos)'}
               </span>
             </div>
 

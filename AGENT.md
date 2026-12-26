@@ -1,7 +1,7 @@
 # AGENT.md — Plataforma de Tarjetas de Fin de Año (`fin2026`)
 
 ## 1. Objetivo del Proyecto
-Construir una aplicación web estacional y viral para **Fin de Año** donde cualquier persona puede crear un **Muro/Cápsula con movimiento infinito de Fin de Año** en segundos (sin registro ni correos), eligiendo su propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), recibir **tarjetas con mensajes** y desbloquearlas juntas el **31 de diciembre a las 00:00** (`2026-12-31T00:00:00-04:00`).
+Construir una aplicación web estacional y viral para **Fin de Año** donde cualquier persona puede crear un **Muro/Cápsula con movimiento infinito de Fin de Año** en segundos (sin registro ni correos), eligiendo su propia clave privada para obtener un **enlace corto de 4 caracteres** (`/{slug}`), recibir **tarjetas con mensajes** y desbloquearlas juntas el **31 de diciembre al sonar el cañonazo** (`2027-01-01T00:00:00-04:00`).
 
 El proyecto está firmado y mantenido por **José Herrera**, e incluye una invitación cálida a «invitar un café» que lleva a una vista de apoyo (`/cafe`, alias `/apoyar`) con **dos opciones de pago con copia en un clic**:
 1. **Pago Móvil (solo Venezuela)**
