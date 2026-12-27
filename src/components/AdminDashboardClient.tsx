@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -26,11 +27,13 @@ import {
   type AdminBoardDetail,
   type AdminBoardSummary,
   type AdminCardItem,
+  type AdminModerationOverview,
   type AdminOverviewResponse,
   type AdminPurgeResponse,
   type BoardTheme,
   type CardStyle,
 } from '@/lib/types';
+import { AdminModerationSection } from './AdminModerationSection';
 import {
   ANONYMOUS_SENDER_LABEL,
   CARD_STYLE_META,
@@ -73,8 +76,12 @@ export function AdminDashboardClient() {
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Dashboard data state
+  const [activeTab, setActiveTab] = useState<'boards' | 'moderation'>('boards');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [moderation, setModeration] =
+    useState<AdminModerationOverview | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
+  const [loadingModeration, setLoadingModeration] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchEditable, setSearchEditable] = useState(false);
@@ -150,36 +157,59 @@ export function AdminDashboardClient() {
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
+    setLoadingModeration(true);
     setBannerError(null);
     try {
-      const response = await fetch(`/api/admin/overview?_t=${Date.now()}`, {
-        cache: 'no-store',
-        headers: {
-          'Cache-Control': 'no-cache, no-store, max-age=0',
-          Pragma: 'no-cache',
-        },
-      });
-      if (response.status === 401) {
+      const ts = Date.now();
+      const [overviewResponse, moderationResponse] = await Promise.all([
+        fetch(`/api/admin/overview?_t=${ts}`, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }),
+        fetch(`/api/admin/moderation?_t=${ts}`, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, max-age=0',
+            Pragma: 'no-cache',
+          },
+        }),
+      ]);
+
+      if (overviewResponse.status === 401 || moderationResponse.status === 401) {
         setAuthenticated(false);
         setOverview(null);
+        setModeration(null);
         setSelectedBoard(null);
         return;
       }
-      const payload = (await response.json().catch(() => null)) as
+
+      const payload = (await overviewResponse.json().catch(() => null)) as
         | (AdminOverviewResponse & { error?: string })
         | null;
-      if (!response.ok || !payload) {
+      if (!overviewResponse.ok || !payload) {
         setBannerError(
           payload?.error ?? 'No se pudo cargar el resumen administrativo.'
         );
         return;
       }
       setOverview(payload);
+
+      const modPayload = (await moderationResponse.json().catch(() => null)) as
+        | (AdminModerationOverview & { error?: string })
+        | null;
+      if (moderationResponse.ok && modPayload && !modPayload.error) {
+        setModeration(modPayload);
+      }
+
       setLastRefreshedAt(Date.now());
     } catch {
       setBannerError('Error de red al cargar los datos administrativos.');
     } finally {
       setLoadingOverview(false);
+      setLoadingModeration(false);
     }
   }, []);
 
@@ -316,7 +346,9 @@ export function AdminDashboardClient() {
       setAuthenticated(false);
       setAdminUsername(null);
       setOverview(null);
+      setModeration(null);
       setSelectedBoard(null);
+      setActiveTab('boards');
       setBannerNotice(null);
       setBannerError(null);
     }
@@ -936,7 +968,7 @@ export function AdminDashboardClient() {
       {stats ? (
         <section
           aria-label="Estadísticas del sistema"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7"
         >
           {[
             { label: 'Total Murales', value: stats.totalBoards },
@@ -958,6 +990,29 @@ export function AdminDashboardClient() {
               </p>
             </div>
           ))}
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('moderation')}
+            className={`rounded-2xl border p-4 text-left backdrop-blur-sm transition ${
+              (moderation?.stats.totalWordsDetected ?? 0) > 0
+                ? 'border-rose-400/45 bg-rose-500/15 hover:bg-rose-500/25'
+                : 'border-white/10 bg-white/[0.04] hover:bg-white/[0.08]'
+            }`}
+          >
+            <p className="text-[11px] font-medium text-rose-100/80">
+              Ofensas Detectadas
+            </p>
+            <p
+              className={`mt-1 font-mono text-2xl font-bold ${
+                (moderation?.stats.totalWordsDetected ?? 0) > 0
+                  ? 'text-rose-200'
+                  : 'text-emerald-200'
+              }`}
+            >
+              {moderation?.stats.totalWordsDetected ?? 0}
+            </p>
+          </button>
         </section>
       ) : null}
 
@@ -996,7 +1051,59 @@ export function AdminDashboardClient() {
         </div>
       ) : null}
 
-      {/* Action Toolbar */}
+      {/* Section Switcher: Murales CRUD vs Filtro de Ofensas */}
+      <nav
+        aria-label="Secciones administrativas"
+        className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('boards')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+            activeTab === 'boards'
+              ? 'bg-amber-400 text-slate-950 shadow'
+              : 'text-amber-100/80 hover:bg-white/10'
+          }`}
+        >
+          <Database className="h-4 w-4" aria-hidden="true" />
+          <span>Murales y Tarjetas ({boards.length})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('moderation')}
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition sm:text-sm ${
+            activeTab === 'moderation'
+              ? 'bg-rose-500 text-white shadow'
+              : 'text-amber-100/85 hover:bg-white/10'
+          }`}
+        >
+          <ShieldAlert className="h-4 w-4" aria-hidden="true" />
+          <span>Filtro de Ofensas Venezolanas</span>
+          <span
+            className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold ${
+              activeTab === 'moderation'
+                ? 'bg-black/25 text-white'
+                : (moderation?.stats.totalWordsDetected ?? 0) > 0
+                  ? 'bg-rose-500/25 text-rose-200'
+                  : 'bg-emerald-500/20 text-emerald-200'
+            }`}
+          >
+            {moderation?.stats.totalWordsDetected ?? 0}
+          </span>
+        </button>
+      </nav>
+
+      {activeTab === 'moderation' ? (
+        <AdminModerationSection
+          moderation={moderation}
+          loading={loadingModeration || loadingOverview}
+          onRefreshDashboard={loadOverview}
+          onModerationUpdated={(next) => setModeration(next)}
+        />
+      ) : (
+        <>
+          {/* Action Toolbar */}
       <section className="flex flex-col gap-3 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1 lg:max-w-sm">
@@ -1375,6 +1482,8 @@ export function AdminDashboardClient() {
           </section>
         ) : null}
       </div>
+        </>
+      )}
 
       {/* Modal: Create Board */}
       {createBoardOpen ? (

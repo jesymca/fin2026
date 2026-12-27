@@ -1,5 +1,5 @@
 import { ANONYMOUS_SENDER_LABEL, CARD_STYLE_META } from './constants';
-import type { BoardCardItem, BoardTheme } from './types';
+import type { BoardCardItem, BoardTheme, CardMessageSegment } from './types';
 
 export const CANONICAL_APP_URL = 'https://fin2026-2027.vercel.app/';
 
@@ -115,6 +115,65 @@ function wrapCanvasText(
     if (current) {
       lines.push(current);
     }
+  }
+
+  return lines;
+}
+
+interface CanvasStyledWord {
+  text: string;
+  type: CardMessageSegment['type'];
+}
+
+function wrapStyledCanvasSegments(
+  ctx: CanvasRenderingContext2D,
+  segments: CardMessageSegment[],
+  maxWidth: number
+): CanvasStyledWord[][] {
+  const tokens: Array<CanvasStyledWord | { newline: true }> = [];
+
+  for (let sIdx = 0; sIdx < segments.length; sIdx += 1) {
+    const seg = segments[sIdx];
+    const parts = seg.text.split(/(\r?\n)/);
+    for (const part of parts) {
+      if (part === '\n' || part === '\r\n') {
+        tokens.push({ newline: true });
+        continue;
+      }
+      const words = part.trim().split(/\s+/).filter(Boolean);
+      for (const word of words) {
+        tokens.push({ text: word, type: seg.type });
+      }
+    }
+  }
+
+  const lines: CanvasStyledWord[][] = [];
+  let currentLine: CanvasStyledWord[] = [];
+  let currentWidth = 0;
+  const spaceW = ctx.measureText(' ').width;
+
+  for (const token of tokens) {
+    if ('newline' in token) {
+      lines.push(currentLine);
+      currentLine = [];
+      currentWidth = 0;
+      continue;
+    }
+
+    const wWidth = ctx.measureText(token.text).width;
+    const needed = currentLine.length > 0 ? currentWidth + spaceW + wWidth : wWidth;
+    if (needed <= maxWidth || currentLine.length === 0) {
+      currentLine.push(token);
+      currentWidth = needed;
+    } else {
+      lines.push(currentLine);
+      currentLine = [token];
+      currentWidth = wWidth;
+    }
+  }
+
+  if (currentLine.length > 0 || lines.length === 0) {
+    lines.push(currentLine);
   }
 
   return lines;
@@ -293,35 +352,89 @@ export async function renderCardToPngBlob(
   ctx.font = '700 24px Georgia, serif';
   ctx.fillText('✦', width / 2, dividerY + 8);
 
-  // Main written message ("el escrito")
+  // Main written message ("el escrito") — supports red moderation notice + random 2027 wish segments
   const message = card.message ?? 'Tarjeta sellada hasta el cañonazo del 31';
+  const hasStyledSegments = Boolean(
+    card.messageSegments &&
+      card.messageSegments.some((s) => s.type !== 'text')
+  );
   const fontSize = isStatus
-    ? message.length > 280
-      ? 38
-      : message.length > 160
-        ? 44
-        : 52
-    : message.length > 260
-      ? 34
-      : message.length > 150
-        ? 40
-        : 46;
-  const lineHeight = Math.round(fontSize * 1.48);
-  ctx.fillStyle = meta.canvasText;
+    ? message.length > 460
+      ? 30
+      : message.length > 340
+        ? 34
+        : message.length > 240
+          ? 38
+          : message.length > 150
+            ? 44
+            : 52
+    : message.length > 420
+      ? 26
+      : message.length > 300
+        ? 30
+        : message.length > 200
+          ? 34
+          : message.length > 130
+            ? 40
+            : 46;
+  const lineHeight = Math.round(fontSize * 1.42);
   ctx.font = `italic 400 ${fontSize}px Georgia, serif`;
 
-  const maxLines = isStatus ? 13 : 10;
-  const lines = wrapCanvasText(ctx, message, sheetW - 156).slice(0, maxLines);
-  const blockHeight = lines.length * lineHeight;
-  const bodyTop = dividerY + 66;
-  const bodyBottom = sheetY + sheetH - (isStatus ? 215 : 175);
+  const bodyTop = dividerY + 62;
+  const bodyBottom = sheetY + sheetH - (isStatus ? 210 : 172);
   const availableHeight = Math.max(160, bodyBottom - bodyTop);
-  const startY =
-    bodyTop + Math.max(0, Math.round((availableHeight - blockHeight) / 2)) + fontSize * 0.4;
+  const maxLines = Math.max(10, Math.floor(availableHeight / lineHeight));
 
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, width / 2, startY + idx * lineHeight);
-  });
+  if (hasStyledSegments && card.messageSegments) {
+    const styledLines = wrapStyledCanvasSegments(
+      ctx,
+      card.messageSegments,
+      sheetW - 156
+    ).slice(0, maxLines);
+    const blockHeight = styledLines.length * lineHeight;
+    const startY =
+      bodyTop +
+      Math.max(0, Math.round((availableHeight - blockHeight) / 2)) +
+      fontSize * 0.4;
+    const spaceW = ctx.measureText(' ').width;
+    const noticeRedColor = isSnow ? '#dc2626' : '#f87171';
+
+    ctx.textAlign = 'left';
+    styledLines.forEach((lineWords, lineIdx) => {
+      if (lineWords.length === 0) return;
+      const widths = lineWords.map((w) => ctx.measureText(w.text).width);
+      const totalWidth =
+        widths.reduce((a, b) => a + b, 0) +
+        spaceW * Math.max(0, lineWords.length - 1);
+      let cursorX = width / 2 - totalWidth / 2;
+      const drawY = startY + lineIdx * lineHeight;
+
+      lineWords.forEach((word, wIdx) => {
+        if (word.type === 'moderation-notice') {
+          ctx.fillStyle = noticeRedColor;
+        } else if (word.type === 'moderation-wish') {
+          ctx.fillStyle = meta.canvasAccent;
+        } else {
+          ctx.fillStyle = meta.canvasText;
+        }
+        ctx.fillText(word.text, cursorX, drawY);
+        cursorX += widths[wIdx] + spaceW;
+      });
+    });
+    ctx.textAlign = 'center';
+  } else {
+    ctx.fillStyle = meta.canvasText;
+    const lines = wrapCanvasText(ctx, message, sheetW - 156).slice(0, maxLines);
+    const blockHeight = lines.length * lineHeight;
+    const startY =
+      bodyTop +
+      Math.max(0, Math.round((availableHeight - blockHeight) / 2)) +
+      fontSize * 0.4;
+
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, width / 2, startY + idx * lineHeight);
+    });
+  }
 
   // Signature block ("la firma")
   const sigBaseY = sheetY + sheetH - (isStatus ? 118 : 96);

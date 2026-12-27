@@ -29,3 +29,22 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   count INTEGER NOT NULL DEFAULT 0,
   expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS moderation_config (
+  id TEXT PRIMARY KEY,
+  global_enabled INTEGER NOT NULL DEFAULT 1,
+  disabled_terms TEXT NOT NULL DEFAULT '[]',
+  custom_terms TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS card_moderation_overrides (
+  id TEXT PRIMARY KEY,
+  card_id TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  match_key TEXT NOT NULL,
+  is_disabled INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  UNIQUE(card_id, match_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_card_moderation_card ON card_moderation_overrides(card_id);

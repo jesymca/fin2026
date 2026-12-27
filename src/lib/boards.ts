@@ -16,6 +16,14 @@ import {
   verifyOwnerCode,
 } from './crypto';
 import { getReadyDbClient } from './db';
+import {
+  applyProfanityModeration,
+  buildCustomRuleId,
+  DEFAULT_MODERATION_CONFIG,
+  detectProfanityMatches,
+  getAllProfanityRules,
+  type ProfanityModerationConfig,
+} from './profanity-filter';
 import { checkCardRateLimit } from './rate-limit';
 import {
   BOARD_THEMES,
@@ -23,6 +31,8 @@ import {
   type AdminBoardDetail,
   type AdminBoardSummary,
   type AdminCardItem,
+  type AdminFlaggedCardItem,
+  type AdminModerationOverview,
   type AdminOverviewResponse,
   type AdminPurgeMode,
   type AdminPurgeResponse,
@@ -33,6 +43,7 @@ import {
   type CreateBoardResponse,
   type CreateCardResponse,
   type PatchCardResponse,
+  type ProfanityRuleSummary,
   type PublicBoardSummary,
 } from './types';
 import {
@@ -310,6 +321,85 @@ export async function createBoard(
   throw new Error('No se pudo generar un identificador único para el mural.');
 }
 
+function safeParseStringArray(raw: unknown): string[] {
+  if (typeof raw !== 'string') return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+const MODERATION_CONFIG_ROW_ID = 'default';
+
+async function loadModerationConfig(): Promise<ProfanityModerationConfig> {
+  const db = await getReadyDbClient();
+  const res = await db.execute({
+    sql: `SELECT global_enabled, disabled_terms, custom_terms
+          FROM moderation_config
+          WHERE id = ?
+          LIMIT 1`,
+    args: [MODERATION_CONFIG_ROW_ID],
+  });
+
+  const row = res.rows[0];
+  if (!row) {
+    return {
+      globalEnabled: DEFAULT_MODERATION_CONFIG.globalEnabled,
+      disabledTerms: [],
+      customTerms: [],
+    };
+  }
+
+  return {
+    globalEnabled: Number(row.global_enabled ?? 1) === 1,
+    disabledTerms: safeParseStringArray(row.disabled_terms),
+    customTerms: safeParseStringArray(row.custom_terms),
+  };
+}
+
+async function saveModerationConfig(
+  config: ProfanityModerationConfig
+): Promise<void> {
+  const db = await getReadyDbClient();
+  const now = Date.now();
+  await db.execute({
+    sql: `INSERT INTO moderation_config (id, global_enabled, disabled_terms, custom_terms, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO UPDATE SET
+            global_enabled = excluded.global_enabled,
+            disabled_terms = excluded.disabled_terms,
+            custom_terms = excluded.custom_terms,
+            updated_at = excluded.updated_at`,
+    args: [
+      MODERATION_CONFIG_ROW_ID,
+      config.globalEnabled ? 1 : 0,
+      JSON.stringify(config.disabledTerms),
+      JSON.stringify(config.customTerms),
+      now,
+    ],
+  });
+}
+
+function mapOverridesRowsToMap(
+  rows: Array<Record<string, unknown>>
+): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const cardId = String(row.card_id);
+    const matchKey = String(row.match_key);
+    let set = map.get(cardId);
+    if (!set) {
+      set = new Set<string>();
+      map.set(cardId, set);
+    }
+    set.add(matchKey);
+  }
+  return map;
+}
+
 export async function listPublicBoards(
   nowOverride?: number
 ): Promise<PublicBoardSummary[]> {
@@ -382,22 +472,51 @@ export async function getBoardDetail(
 
   if (isOwner && isUnlocked) {
     // Solo el propietario, al sonar el cañonazo del 31 (unlock_at = 2027-01-01T00:00:00-04:00), puede leer los mensajes.
-    const cardsResult = await db.execute({
-      sql: `SELECT id, sender_name, message, style, is_hidden, created_at
-            FROM cards
-            WHERE board_id = ?
-            ORDER BY created_at DESC`,
-      args: [boardId],
-    });
+    // Aplica el filtro de ofensas venezolanas configurado en /admin antes de devolverlos al propietario.
+    const [cardsResult, moderationConfig, overridesResult] = await Promise.all([
+      db.execute({
+        sql: `SELECT id, sender_name, message, style, is_hidden, created_at
+              FROM cards
+              WHERE board_id = ?
+              ORDER BY created_at DESC`,
+        args: [boardId],
+      }),
+      loadModerationConfig(),
+      db.execute({
+        sql: `SELECT o.card_id, o.match_key
+              FROM card_moderation_overrides o
+              INNER JOIN cards c ON c.id = o.card_id
+              WHERE c.board_id = ? AND o.is_disabled = 1`,
+        args: [boardId],
+      }),
+    ]);
 
-    cards = cardsResult.rows.map((row) => ({
-      id: String(row.id),
-      senderName: normalizeSenderLabel(row.sender_name),
-      style: normalizeCardStyle(row.style),
-      createdAt: Number(row.created_at),
-      message: String(row.message),
-      isHidden: Number(row.is_hidden) === 1,
-    }));
+    const overridesByCard = mapOverridesRowsToMap(
+      overridesResult.rows as Array<Record<string, unknown>>
+    );
+
+    cards = cardsResult.rows.map((row) => {
+      const cardId = String(row.id);
+      const rawMsg = String(row.message);
+      const moderated = applyProfanityModeration(
+        cardId,
+        rawMsg,
+        moderationConfig,
+        overridesByCard.get(cardId)
+      );
+
+      return {
+        id: cardId,
+        senderName: normalizeSenderLabel(row.sender_name),
+        style: normalizeCardStyle(row.style),
+        createdAt: Number(row.created_at),
+        message: moderated.filteredMessage,
+        ...(moderated.wasModified
+          ? { messageSegments: moderated.segments }
+          : {}),
+        isHidden: Number(row.is_hidden) === 1,
+      };
+    });
   } else if (isOwner) {
     // Antes del cañonazo del 31, incluso para el propietario, los mensajes permanecen sellados.
     const cardsResult = await db.execute({
@@ -594,6 +713,10 @@ export async function cleanupExpiredBoards(
   const results = await db.batch(
     [
       {
+        sql: `DELETE FROM card_moderation_overrides WHERE card_id IN (SELECT id FROM cards WHERE board_id IN (SELECT id FROM boards WHERE expires_at < ?))`,
+        args: [now],
+      },
+      {
         sql: `DELETE FROM cards WHERE board_id IN (SELECT id FROM boards WHERE expires_at < ?)`,
         args: [now],
       },
@@ -610,9 +733,9 @@ export async function cleanupExpiredBoards(
   );
 
   return {
-    deletedCards: results[0]?.rowsAffected ?? 0,
-    deletedBoards: results[1]?.rowsAffected ?? 0,
-    deletedRateLimits: results[2]?.rowsAffected ?? 0,
+    deletedCards: results[1]?.rowsAffected ?? 0,
+    deletedBoards: results[2]?.rowsAffected ?? 0,
+    deletedRateLimits: results[3]?.rowsAffected ?? 0,
   };
 }
 
@@ -883,6 +1006,10 @@ export async function adminDeleteBoard(boardId: string): Promise<boolean> {
   const results = await db.batch(
     [
       {
+        sql: `DELETE FROM card_moderation_overrides WHERE card_id IN (SELECT id FROM cards WHERE board_id = ?)`,
+        args: [cleanId],
+      },
+      {
         sql: `DELETE FROM cards WHERE board_id = ?`,
         args: [cleanId],
       },
@@ -894,7 +1021,7 @@ export async function adminDeleteBoard(boardId: string): Promise<boolean> {
     'write'
   );
 
-  return (results[1]?.rowsAffected ?? 0) > 0;
+  return (results[2]?.rowsAffected ?? 0) > 0;
 }
 
 export async function adminCreateCard(
@@ -1033,12 +1160,21 @@ export async function adminDeleteCard(cardId: string): Promise<boolean> {
   }
 
   const db = await getReadyDbClient();
-  const result = await db.execute({
-    sql: `DELETE FROM cards WHERE id = ?`,
-    args: [cleanId],
-  });
+  const results = await db.batch(
+    [
+      {
+        sql: `DELETE FROM card_moderation_overrides WHERE card_id = ?`,
+        args: [cleanId],
+      },
+      {
+        sql: `DELETE FROM cards WHERE id = ?`,
+        args: [cleanId],
+      },
+    ],
+    'write'
+  );
 
-  return (result.rowsAffected ?? 0) > 0;
+  return (results[1]?.rowsAffected ?? 0) > 0;
 }
 
 export async function adminPurgeSystem(
@@ -1075,6 +1211,7 @@ export async function adminPurgeSystem(
 
   const results = await db.batch(
     [
+      { sql: `DELETE FROM card_moderation_overrides`, args: [] },
       { sql: `DELETE FROM cards`, args: [] },
       { sql: `DELETE FROM boards`, args: [] },
       { sql: `DELETE FROM rate_limits`, args: [] },
@@ -1085,8 +1222,301 @@ export async function adminPurgeSystem(
   return {
     ok: true,
     mode: 'all',
-    deletedCards: results[0]?.rowsAffected ?? 0,
-    deletedBoards: results[1]?.rowsAffected ?? 0,
-    deletedRateLimits: results[2]?.rowsAffected ?? 0,
+    deletedCards: results[1]?.rowsAffected ?? 0,
+    deletedBoards: results[2]?.rowsAffected ?? 0,
+    deletedRateLimits: results[3]?.rowsAffected ?? 0,
   };
+}
+
+// --- Superadmin Profanity Moderation Domain Functions ---
+
+export async function getAdminModerationOverview(): Promise<AdminModerationOverview> {
+  const db = await getReadyDbClient();
+
+  const [config, overridesResult, cardsResult] = await Promise.all([
+    loadModerationConfig(),
+    db.execute({
+      sql: `SELECT card_id, match_key
+            FROM card_moderation_overrides
+            WHERE is_disabled = 1`,
+      args: [],
+    }),
+    db.execute({
+      sql: `SELECT
+              c.id AS card_id,
+              c.board_id,
+              c.sender_name,
+              c.message,
+              c.is_hidden,
+              c.created_at,
+              b.slug AS board_slug,
+              b.title AS board_title
+            FROM cards c
+            INNER JOIN boards b ON b.id = c.board_id
+            ORDER BY c.created_at DESC`,
+      args: [],
+    }),
+  ]);
+
+  const overridesByCard = mapOverridesRowsToMap(
+    overridesResult.rows as Array<Record<string, unknown>>
+  );
+  const disabledTermsSet = new Set(config.disabledTerms);
+  const termDetectionCounts = new Map<string, number>();
+
+  let totalWordsDetected = 0;
+  let activeFilteredWords = 0;
+  let disabledWordsCount = 0;
+  const flaggedCards: AdminFlaggedCardItem[] = [];
+
+  for (const row of cardsResult.rows) {
+    const cardId = String(row.card_id);
+    const rawMessage = String(row.message);
+    const moderated = applyProfanityModeration(
+      cardId,
+      rawMessage,
+      config,
+      overridesByCard.get(cardId)
+    );
+
+    if (!moderated.hasDetections) {
+      continue;
+    }
+
+    for (const m of moderated.matches) {
+      totalWordsDetected += 1;
+      termDetectionCounts.set(
+        m.termId,
+        (termDetectionCounts.get(m.termId) ?? 0) + 1
+      );
+      if (m.effectiveFiltered) {
+        activeFilteredWords += 1;
+      } else {
+        disabledWordsCount += 1;
+      }
+    }
+
+    flaggedCards.push({
+      cardId,
+      boardId: String(row.board_id),
+      boardSlug: String(row.board_slug),
+      boardTitle: String(row.board_title),
+      senderName: normalizeSenderLabel(row.sender_name),
+      rawMessage,
+      filteredMessage: moderated.filteredMessage,
+      filteredSegments: moderated.segments,
+      isHidden: Number(row.is_hidden) === 1,
+      cardFilterDisabled: moderated.cardFilterDisabled,
+      createdAt: Number(row.created_at),
+      matches: moderated.matches,
+    });
+  }
+
+  const allCompiledRules = getAllProfanityRules(config.customTerms);
+  const rules: ProfanityRuleSummary[] = allCompiledRules.map((r) => ({
+    id: r.id,
+    label: r.label,
+    category: r.category,
+    enabled: config.globalEnabled && !disabledTermsSet.has(r.id),
+    isCustom: r.isCustom,
+    detectedCount: termDetectionCounts.get(r.id) ?? 0,
+  }));
+
+  return {
+    globalEnabled: config.globalEnabled,
+    stats: {
+      totalCardsScanned: cardsResult.rows.length,
+      totalWordsDetected,
+      activeFilteredWords,
+      disabledWordsCount,
+      flaggedCardsCount: flaggedCards.length,
+      disabledRulesCount: disabledTermsSet.size,
+    },
+    rules,
+    flaggedCards,
+  };
+}
+
+export async function adminEnableAllModerationFilters(): Promise<AdminModerationOverview> {
+  const db = await getReadyDbClient();
+  const current = await loadModerationConfig();
+
+  await saveModerationConfig({
+    globalEnabled: true,
+    disabledTerms: [],
+    customTerms: current.customTerms,
+  });
+
+  await db.execute({
+    sql: `DELETE FROM card_moderation_overrides`,
+    args: [],
+  });
+
+  return getAdminModerationOverview();
+}
+
+export async function adminSetGlobalModerationEnabled(
+  enabled: boolean
+): Promise<AdminModerationOverview> {
+  const current = await loadModerationConfig();
+  await saveModerationConfig({
+    ...current,
+    globalEnabled: enabled,
+  });
+  return getAdminModerationOverview();
+}
+
+export async function adminToggleModerationTerm(
+  termId: string,
+  enabled: boolean
+): Promise<AdminModerationOverview> {
+  const cleanTermId = termId.trim();
+  const current = await loadModerationConfig();
+  const disabledSet = new Set(current.disabledTerms);
+
+  if (enabled) {
+    disabledSet.delete(cleanTermId);
+  } else {
+    disabledSet.add(cleanTermId);
+  }
+
+  await saveModerationConfig({
+    ...current,
+    disabledTerms: [...disabledSet],
+  });
+
+  return getAdminModerationOverview();
+}
+
+export async function adminToggleCardModerationOverride(
+  cardId: string,
+  matchKey: string,
+  disabled: boolean
+): Promise<AdminModerationOverview | null> {
+  const cleanCardId = cardId.trim();
+  const cleanMatchKey = matchKey.trim();
+  if (!cleanCardId || !cleanMatchKey) {
+    return null;
+  }
+
+  const db = await getReadyDbClient();
+  const cardRes = await db.execute({
+    sql: `SELECT id, message FROM cards WHERE id = ? LIMIT 1`,
+    args: [cleanCardId],
+  });
+
+  const cardRow = cardRes.rows[0];
+  if (!cardRow) {
+    return null;
+  }
+
+  const now = Date.now();
+  const rawMessage = String(cardRow.message);
+
+  if (cleanMatchKey === '*') {
+    if (disabled) {
+      await db.execute({
+        sql: `INSERT INTO card_moderation_overrides (id, card_id, match_key, is_disabled, created_at)
+              VALUES (?, ?, '*', 1, ?)
+              ON CONFLICT(card_id, match_key) DO UPDATE SET is_disabled = 1`,
+        args: [randomUUID(), cleanCardId, now],
+      });
+    } else {
+      await db.execute({
+        sql: `DELETE FROM card_moderation_overrides WHERE card_id = ?`,
+        args: [cleanCardId],
+      });
+    }
+    return getAdminModerationOverview();
+  }
+
+  if (disabled) {
+    await db.execute({
+      sql: `INSERT INTO card_moderation_overrides (id, card_id, match_key, is_disabled, created_at)
+            VALUES (?, ?, ?, 1, ?)
+            ON CONFLICT(card_id, match_key) DO UPDATE SET is_disabled = 1`,
+      args: [randomUUID(), cleanCardId, cleanMatchKey, now],
+    });
+  } else {
+    // Si la tarjeta tenía '*' (todas desactivadas), convertimos las demás ocurrencias a excepciones individuales
+    // y reactivamos únicamente esta palabra específica.
+    const config = await loadModerationConfig();
+    const starRes = await db.execute({
+      sql: `SELECT 1 FROM card_moderation_overrides WHERE card_id = ? AND match_key = '*' AND is_disabled = 1 LIMIT 1`,
+      args: [cleanCardId],
+    });
+
+    if (starRes.rows.length > 0) {
+      const detected = detectProfanityMatches(rawMessage, config.customTerms);
+      const batchStatements: Array<{ sql: string; args: InValue[] }> = [
+        {
+          sql: `DELETE FROM card_moderation_overrides WHERE card_id = ? AND match_key = '*'`,
+          args: [cleanCardId],
+        },
+      ];
+      for (const m of detected) {
+        if (m.matchKey !== cleanMatchKey) {
+          batchStatements.push({
+            sql: `INSERT INTO card_moderation_overrides (id, card_id, match_key, is_disabled, created_at)
+                  VALUES (?, ?, ?, 1, ?)
+                  ON CONFLICT(card_id, match_key) DO NOTHING`,
+            args: [randomUUID(), cleanCardId, m.matchKey, now],
+          });
+        }
+      }
+      await db.batch(batchStatements, 'write');
+    } else {
+      await db.execute({
+        sql: `DELETE FROM card_moderation_overrides WHERE card_id = ? AND match_key = ?`,
+        args: [cleanCardId, cleanMatchKey],
+      });
+    }
+  }
+
+  return getAdminModerationOverview();
+}
+
+export async function adminAddCustomModerationTerm(
+  term: string
+): Promise<AdminModerationOverview> {
+  const clean = term.trim().replace(/\s+/g, ' ');
+  if (clean.length < 2) {
+    throw new BoardValidationError(
+      'Escribe una palabra o frase de al menos 2 caracteres.'
+    );
+  }
+
+  const current = await loadModerationConfig();
+  const newId = buildCustomRuleId(clean);
+  const exists = current.customTerms.some(
+    (t) => buildCustomRuleId(t) === newId
+  );
+
+  if (!exists) {
+    await saveModerationConfig({
+      ...current,
+      customTerms: [...current.customTerms, clean],
+    });
+  }
+
+  return getAdminModerationOverview();
+}
+
+export async function adminRemoveCustomModerationTerm(
+  termId: string
+): Promise<AdminModerationOverview> {
+  const cleanId = termId.trim();
+  const current = await loadModerationConfig();
+  const nextCustom = current.customTerms.filter(
+    (t) => buildCustomRuleId(t) !== cleanId
+  );
+  const nextDisabled = current.disabledTerms.filter((id) => id !== cleanId);
+
+  await saveModerationConfig({
+    ...current,
+    customTerms: nextCustom,
+    disabledTerms: nextDisabled,
+  });
+
+  return getAdminModerationOverview();
 }

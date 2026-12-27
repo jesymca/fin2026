@@ -247,6 +247,40 @@ describe('Café page, upgraded UI strings & codebase security audit', () => {
     );
     assert.ok(adminSrc.includes('fin2026-board-filter-query'));
     assert.ok(adminSrc.includes('/api/admin/overview?_t='));
+    assert.ok(adminSrc.includes('/api/admin/moderation?_t='));
+    assert.ok(adminSrc.includes('AdminModerationSection'));
+
+    const adminModSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/AdminModerationSection.tsx'),
+      'utf8'
+    );
+    assert.ok(adminModSrc.includes('Habilitar todos los filtros'));
+    assert.ok(adminModSrc.includes('Mantener oración completa'));
+
+    const cardTextSrc = fs.readFileSync(
+      path.join(ROOT_DIR, 'src/components/CardMessageText.tsx'),
+      'utf8'
+    );
+    assert.ok(cardTextSrc.includes('moderation-notice'));
+    assert.ok(cardTextSrc.includes('text-red-300'));
+    assert.ok(cardTextSrc.includes('text-red-700'));
+
+    for (const rel of [
+      'src/components/HomeClient.tsx',
+      'src/components/CreateBoardForm.tsx',
+      'src/components/BoardPublicClient.tsx',
+      'src/components/LeaveCardModal.tsx',
+      'src/components/InfiniteCardWall.tsx',
+      'src/components/OpenMyBoardModal.tsx',
+      'src/components/OwnerPortalClient.tsx',
+    ]) {
+      const publicSrc = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
+      assert.equal(
+        publicSrc.includes('profanity-filter'),
+        false,
+        `${rel} must never bundle server-only profanity-filter directly`
+      );
+    }
   });
 
   it('contains zero dangerous DOM/eval patterns or unsafe SQL interpolation in src/ and scripts/', () => {

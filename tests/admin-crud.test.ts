@@ -17,6 +17,10 @@ import {
 import { POST as adminCreateCardHandler } from '@/app/api/admin/cards/route';
 import { POST as adminLoginHandler } from '@/app/api/admin/login/route';
 import { POST as adminLogoutHandler } from '@/app/api/admin/logout/route';
+import {
+  GET as adminModerationGetHandler,
+  POST as adminModerationPostHandler,
+} from '@/app/api/admin/moderation/route';
 import { GET as adminOverviewHandler } from '@/app/api/admin/overview/route';
 import { POST as adminPurgeHandler } from '@/app/api/admin/purge/route';
 import { GET as adminSessionHandler } from '@/app/api/admin/session/route';
@@ -213,6 +217,14 @@ describe('Superadmin (/api/admin/*) Auth & Full CRUD', () => {
       adminPurgeHandler(
         buildJsonRequest('http://localhost:3000/api/admin/purge', 'POST', {
           mode: 'expired',
+        })
+      ),
+      adminModerationGetHandler(
+        new NextRequest('http://localhost:3000/api/admin/moderation')
+      ),
+      adminModerationPostHandler(
+        buildJsonRequest('http://localhost:3000/api/admin/moderation', 'POST', {
+          action: 'enable_all_filters',
         })
       ),
     ];

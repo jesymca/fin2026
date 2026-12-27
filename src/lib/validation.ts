@@ -287,6 +287,43 @@ export const adminPurgeSchema = z.object({
   confirm: z.string().optional(),
 });
 
+export const adminModerationActionSchema = z.discriminatedUnion('action', [
+  z.object({
+    action: z.literal('enable_all_filters'),
+  }),
+  z.object({
+    action: z.literal('set_global_enabled'),
+    enabled: z.boolean(),
+  }),
+  z.object({
+    action: z.literal('toggle_term'),
+    termId: z.string().trim().min(1).max(80),
+    enabled: z.boolean(),
+  }),
+  z.object({
+    action: z.literal('toggle_card_override'),
+    cardId: cardIdSchema,
+    matchKey: z.string().trim().min(1).max(120),
+    disabled: z.boolean(),
+  }),
+  z.object({
+    action: z.literal('add_custom_term'),
+    term: z
+      .string({ error: 'Escribe la palabra o frase a filtrar.' })
+      .transform(sanitizeText)
+      .pipe(
+        z
+          .string()
+          .min(2, 'La palabra o frase debe tener al menos 2 caracteres.')
+          .max(48, 'La palabra o frase no puede superar 48 caracteres.')
+      ),
+  }),
+  z.object({
+    action: z.literal('remove_custom_term'),
+    termId: z.string().trim().min(1).max(80),
+  }),
+]);
+
 export type CreateBoardInput = z.infer<typeof createBoardSchema>;
 export type CreateCardInput = z.infer<typeof createCardSchema>;
 export type PatchCardInput = z.infer<typeof patchCardSchema>;
@@ -296,3 +333,6 @@ export type AdminUpdateBoardInput = z.infer<typeof adminUpdateBoardSchema>;
 export type AdminCreateCardInput = z.infer<typeof adminCreateCardSchema>;
 export type AdminUpdateCardInput = z.infer<typeof adminUpdateCardSchema>;
 export type AdminPurgeInput = z.infer<typeof adminPurgeSchema>;
+export type AdminModerationActionInput = z.infer<
+  typeof adminModerationActionSchema
+>;

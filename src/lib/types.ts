@@ -41,12 +41,18 @@ export interface PublicBoardSummary {
   createdAt: number;
 }
 
+export interface CardMessageSegment {
+  type: 'text' | 'moderation-notice' | 'moderation-wish';
+  text: string;
+}
+
 export interface BoardCardItem {
   id: string;
   senderName: string;
   style: CardStyle;
   createdAt: number;
   message?: string;
+  messageSegments?: CardMessageSegment[];
   isHidden?: boolean;
 }
 
@@ -144,4 +150,59 @@ export interface AdminPurgeResponse {
   deletedBoards: number;
   deletedCards: number;
   deletedRateLimits: number;
+}
+
+// --- Superadmin Profanity Moderation DTOs ---
+
+export type ProfanityRuleCategory = 'strong' | 'venezuelan' | 'general' | 'custom';
+
+export interface ProfanityRuleSummary {
+  id: string;
+  label: string;
+  category: ProfanityRuleCategory;
+  enabled: boolean;
+  isCustom: boolean;
+  detectedCount: number;
+}
+
+export interface AdminModerationMatch {
+  matchKey: string;
+  termId: string;
+  termLabel: string;
+  matchedText: string;
+  start: number;
+  end: number;
+  ruleDisabled: boolean;
+  occurrenceDisabled: boolean;
+  effectiveFiltered: boolean;
+  replacementWish: string;
+}
+
+export interface AdminFlaggedCardItem {
+  cardId: string;
+  boardId: string;
+  boardSlug: string;
+  boardTitle: string;
+  senderName: string;
+  rawMessage: string;
+  filteredMessage: string;
+  filteredSegments: CardMessageSegment[];
+  isHidden: boolean;
+  cardFilterDisabled: boolean;
+  createdAt: number;
+  matches: AdminModerationMatch[];
+}
+
+export interface AdminModerationOverview {
+  globalEnabled: boolean;
+  stats: {
+    totalCardsScanned: number;
+    totalWordsDetected: number;
+    activeFilteredWords: number;
+    disabledWordsCount: number;
+    flaggedCardsCount: number;
+    disabledRulesCount: number;
+  };
+  rules: ProfanityRuleSummary[];
+  flaggedCards: AdminFlaggedCardItem[];
 }

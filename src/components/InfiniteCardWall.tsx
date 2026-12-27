@@ -29,6 +29,7 @@ import {
 } from '@/lib/constants';
 import type { BoardCardItem, BoardTheme } from '@/lib/types';
 import { usePrefersReducedMotion } from '@/lib/use-reduced-motion';
+import { CardMessageText } from './CardMessageText';
 import {
   EnvelopeCard3D,
   useEnvelopeRevealController,
@@ -578,7 +579,11 @@ export function InfiniteCardWall({
                     compact ? 'text-sm' : 'text-base'
                   }`}
                 >
-                  {card.message ?? ''}
+                  <CardMessageText
+                    message={card.message}
+                    segments={card.messageSegments}
+                    style={card.style}
+                  />
                 </p>
                 <span className="truncate border-t border-current/15 pt-2 text-xs font-semibold">
                   — {senderLabel}
@@ -623,7 +628,11 @@ export function InfiniteCardWall({
             compact ? 'line-clamp-4 text-sm' : 'line-clamp-5 text-base'
           }`}
         >
-          {card.message ?? ''}
+          <CardMessageText
+            message={card.message}
+            segments={card.messageSegments}
+            style={card.style}
+          />
         </p>
 
         <div className="relative mt-4 flex items-center justify-between gap-2 border-t border-current/15 pt-2.5 text-xs">

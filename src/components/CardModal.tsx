@@ -18,6 +18,7 @@ import {
 import { ANONYMOUS_SENDER_LABEL, CARD_STYLE_META } from '@/lib/constants';
 import { renderCardToPngBlob } from '@/lib/card-export';
 import type { BoardCardItem } from '@/lib/types';
+import { CardMessageText } from './CardMessageText';
 
 interface CardModalProps {
   card: BoardCardItem | null;
@@ -245,7 +246,11 @@ export function CardModal({
             </div>
 
             <blockquote className="font-display mt-4 max-h-[38vh] overflow-y-auto pr-1 text-lg leading-relaxed whitespace-pre-wrap break-words sm:text-xl">
-              {card.message ?? ''}
+              <CardMessageText
+                message={card.message}
+                segments={card.messageSegments}
+                style={card.style}
+              />
             </blockquote>
 
             <div className="mt-6 border-t border-current/15 pt-4">

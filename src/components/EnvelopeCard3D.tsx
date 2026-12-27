@@ -11,6 +11,7 @@ import { MailOpen, Sparkles } from 'lucide-react';
 import { ANONYMOUS_SENDER_LABEL, CARD_STYLE_META } from '@/lib/constants';
 import type { BoardCardItem } from '@/lib/types';
 import { usePrefersReducedMotion } from '@/lib/use-reduced-motion';
+import { CardMessageText } from './CardMessageText';
 
 export type EnvelopeRevealStage = 'sealed' | 'opening' | 'revealed';
 
@@ -251,7 +252,11 @@ export function EnvelopeCard3D({
               compact ? 'text-sm sm:text-base' : 'text-base'
             }`}
           >
-            {card.message ?? ''}
+            <CardMessageText
+              message={card.message}
+              segments={card.messageSegments}
+              style={card.style}
+            />
           </p>
         </div>
 
@@ -423,7 +428,11 @@ export function EnvelopeCard3D({
                   compact ? 'text-sm sm:text-base' : 'text-base'
                 }`}
               >
-                {card.message ?? ''}
+                <CardMessageText
+                  message={card.message}
+                  segments={card.messageSegments}
+                  style={card.style}
+                />
               </p>
             </div>
             <div className="mt-3 flex items-center justify-between border-t border-current/15 pt-2.5 text-xs">
